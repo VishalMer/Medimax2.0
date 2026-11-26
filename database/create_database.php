@@ -44,7 +44,9 @@ $requiredTables = [
     'coupon_redemptions',
     'cart_items',
     'wishlist',
-    'contact_messages'
+    'contact_messages',
+    'password_reset_otps',
+    'password_reset_attempts'
 ];
 
 $logs = [];
@@ -87,6 +89,21 @@ try {
     // 4. Check existing tables
     $existingTables = $dbPdo->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN);
     $missingTables = array_diff($requiredTables, $existingTables);
+
+    // Auto-migration: ensure 'token' column exists in 'users' table
+    if (in_array('users', $existingTables)) {
+        $userCols = $dbPdo->query("DESCRIBE `users`")->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('token', $userCols)) {
+            $dbPdo->exec("ALTER TABLE `users` ADD COLUMN `token` VARCHAR(255) NULL DEFAULT NULL AFTER `status`, ADD KEY `idx_users_token` (`token`)");
+            $logs[] = [
+                'type' => 'success',
+                'msg'  => "Added 'token' column to 'users' table for account activation verification."
+            ];
+            if ($actionTaken !== 'created') {
+                $actionTaken = 'updated';
+            }
+        }
+    }
 
     $needsSchema = (!$dbExists || !empty($missingTables));
 

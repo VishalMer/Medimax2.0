@@ -871,7 +871,39 @@ h4, h5, h6 { font-family: var(--font-body); font-weight: 700; letter-spacing: -.
   padding: 4px;
 }
 .mm-table__id { font-family: var(--font-mono); font-size: .8rem; font-weight: 500; color: var(--navy); }
-.mm-table td.is-actions { white-space: nowrap; }
+.mm-table td.is-actions { white-space: nowrap; text-align: right; }
+.mm-table-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  vertical-align: middle;
+}
+.mm-table td.is-actions .btn-mm {
+  vertical-align: middle;
+}
+.mm-table td.is-actions .btn-mm + .btn-mm {
+  margin-left: 0.5rem;
+}
+.mm-table-actions .btn-mm + .btn-mm {
+  margin-left: 0;
+}
+.mm-table td.is-actions .btn-mm-light.btn-mm-sm,
+.mm-table-actions .btn-mm-light.btn-mm-sm {
+  width: 84px;
+  min-width: 84px;
+  justify-content: center;
+  text-align: center;
+  padding-left: 0.65rem;
+  padding-right: 0.65rem;
+  box-sizing: border-box;
+}
+.mm-table td.is-actions .btn-mm-light.btn-mm-sm i,
+.mm-table-actions .btn-mm-light.btn-mm-sm i {
+  width: 1.15em;
+  text-align: center;
+  flex-shrink: 0;
+}
 .mm-table__empty { padding: 3.5rem 1rem; text-align: center; color: var(--ink-40); }
 .mm-table__empty i { font-size: 1.7rem; display: block; margin-bottom: .7rem; color: var(--mist-deep); }
 
@@ -1728,6 +1760,9 @@ input.is-invalid:focus,
 .status-toggle-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 88px;
+  box-sizing: border-box;
   gap: 0.45rem;
   padding: 0.35rem 0.85rem;
   border-radius: 999px;
@@ -1739,6 +1774,9 @@ input.is-invalid:focus,
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   text-decoration: none !important;
   user-select: none;
+}
+.status-toggle-btn .status-text {
+  text-align: center;
 }
 .status-toggle-btn.is-active {
   background: var(--ok-bg, #e6f6ee);
@@ -1783,6 +1821,34 @@ tr.is-row-inactive {
 }
 tr.is-row-inactive:hover {
   opacity: 0.95;
+}
+
+/* Action Soft Toggle (Activate / Deactivate) Button
+   Fixed width ensures toggling active/inactive status does NOT change
+   button dimensions, shift sibling buttons, or break table alignment */
+.btn-mm.action-soft-toggle,
+.action-soft-toggle {
+  width: 130px !important;
+  min-width: 130px !important;
+  max-width: 130px !important;
+  justify-content: center !important;
+  text-align: center !important;
+  box-sizing: border-box !important;
+  padding-left: 0.65rem !important;
+  padding-right: 0.65rem !important;
+  white-space: nowrap !important;
+}
+
+.action-soft-toggle i {
+  width: 1.15em;
+  text-align: center;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.action-soft-toggle span {
+  display: inline-block;
+  text-align: center;
 }
 
 /* --- Checkout Saved Addresses ---------------------------------------- */

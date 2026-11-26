@@ -50,7 +50,11 @@ class AuthController extends Controller {
                         } elseif (!password_verify($password, $user['password'])) {
                             $errorMessage = 'Incorrect password. Please verify your password and try again.';
                         } elseif ($user['status'] !== 'active' || (isset($user['is_active']) && (int)$user['is_active'] === 0)) {
-                            $errorMessage = 'Your account is currently inactive. Please contact support or an administrator to reactivate your account.';
+                            if (!empty($user['token'])) {
+                                $errorMessage = 'Your account is inactive. Please check your email for the activation link to activate your account.';
+                            } else {
+                                $errorMessage = 'Your account is currently inactive. Please contact support or an administrator to reactivate your account.';
+                            }
                         } else {
                             // User exists, password is valid, account is active
                             $_SESSION['user'] = [
@@ -194,41 +198,54 @@ class AuthController extends Controller {
                             } else {
                                 // Hash password securely with bcrypt
                                 $hashedPassword = password_hash($password, PASSWORD_BCRYPT);
+                                $token = bin2hex(random_bytes(24));
 
-                                // Insert new user with unique username; name is NULL by default until profile is edited
+                                // Insert new user directly with status 'inactive', is_active = 0, and activation token (matching MCA_2026)
                                 $insertStmt = $pdo->prepare(
-                                    "INSERT INTO users (username, name, email, password, role, image, phone, status, is_active, created_at, updated_at) 
-                                     VALUES (:username, NULL, :email, :password, 'customer', 'default_pfp.jpg', NULL, 'active', 1, NOW(), NOW())"
+                                    "INSERT INTO users (username, name, email, password, role, image, phone, status, token, is_active, created_at, updated_at) 
+                                     VALUES (:username, NULL, :email, :password, 'customer', 'default_pfp.jpg', NULL, 'inactive', :token, 0, NOW(), NOW())"
                                 );
                                 $insertStmt->execute([
                                     ':username' => $username,
                                     ':email'    => $email,
-                                    ':password' => $hashedPassword
+                                    ':password' => $hashedPassword,
+                                    ':token'    => $token
                                 ]);
 
-                                $newUserId = (int)$pdo->lastInsertId();
+                                // Build Activation Link matching MCA_2026
+                                $appName = env('APP_NAME', 'MediMax');
+                                $appUrl  = rtrim(env('APP_URL', 'http://localhost/MediMax'), '/');
+                                $activationLink = "{$appUrl}/verify_email.php?email=" . urlencode($email) . "&token=" . urlencode($token);
 
-                                // Automatically log in the newly registered user
-                                $_SESSION['user'] = [
-                                    'id'       => $newUserId,
-                                    'username' => $username,
-                                    'name'     => null,
-                                    'email'    => $email,
-                                    'role'     => 'customer',
-                                    'image'    => 'default_pfp.jpg',
-                                    'phone'    => ''
-                                ];
+                                // Send Activation Email via PHPMailer
+                                $subject = "Activate your {$appName} account";
+                                $body    = "
+                                    <div style='font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px; background-color: #ffffff;'>
+                                        <h2 style='color: #2C7A80; margin-top: 0;'>Welcome to {$appName}, " . htmlspecialchars($username, ENT_QUOTES, 'UTF-8') . "!</h2>
+                                        <p style='color: #4a5568; font-size: 15px; line-height: 1.6;'>
+                                            Thank you for signing up. Please click the button below to verify your email address and activate your account:
+                                        </p>
+                                        <div style='text-align: center; margin: 30px 0;'>
+                                            <a href='{$activationLink}' style='display: inline-block; background-color: #2C7A80; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 6px; font-weight: bold; font-size: 15px;'>
+                                                Activate My Account
+                                            </a>
+                                        </div>
+                                        <p style='color: #718096; font-size: 13px; line-height: 1.5;'>
+                                            If the button above does not work, copy and paste this URL into your browser:<br>
+                                            <a href='{$activationLink}' style='color: #2C7A80; word-break: break-all;'>{$activationLink}</a>
+                                        </p>
+                                        <hr style='border: none; border-top: 1px solid #e2e8f0; margin: 25px 0;'>
+                                        <p style='color: #a0aec0; font-size: 12px; margin: 0;'>
+                                            If you did not register for this account, please ignore this email.
+                                        </p>
+                                    </div>
+                                ";
 
-                                // Migrate guest wishlist and cart items to new database account
-                                WishlistController::syncSessionWishlistToDb($newUserId);
-                                CartController::syncSessionCartToDb($newUserId);
-                                session_regenerate_id(true);
+                                @sendEmail($email, $subject, $body);
 
-                                $_SESSION['flash_success'] = 'Welcome to MediMax, @' . htmlspecialchars($username) . '! Your account has been created. You can set your display name in your profile.';
-
-                                // Redirect to home page immediately upon successful registration
-                                header('Location: ' . url());
-                                exit;
+                                $successMessage = 'Account created successfully! We have sent an activation link to <strong>' . htmlspecialchars($email) . '</strong>. Please check your inbox and click the link to activate your account.';
+                                $old['username'] = '';
+                                $old['email'] = '';
                             }
                         }
                     } catch (PDOException $e) {
@@ -245,6 +262,120 @@ class AuthController extends Controller {
             'successMessage' => $successMessage,
             'old'            => $old
         ]);
+    }
+
+    /**
+     * Account Verification Handler (matching MCA_2026 verify_email.php)
+     * Verifies email and token, then updates user status to 'active'.
+     */
+    public function verifyEmail() {
+        if (session_status() === PHP_SESSION_NONE) {
+            session_start();
+        }
+
+        $email = trim($_GET['email'] ?? '');
+        $token = trim($_GET['token'] ?? '');
+
+        $verified = false;
+        $message  = '';
+        $type     = 'danger'; // 'success', 'danger', or 'info'
+
+        if ($email === '' || $token === '') {
+            $message = 'Invalid verification link. Missing email or token.';
+        } else {
+            $pdo = Database::getConnection();
+            if (!$pdo) {
+                $message = 'Database connection failed. Please ensure MySQL is running in XAMPP.';
+            } else {
+                try {
+                    // Find user with matching email and token
+                    $stmt = $pdo->prepare("SELECT id, username, name, status, is_active, token FROM users WHERE email = :email AND token = :token LIMIT 1");
+                    $stmt->execute([':email' => $email, ':token' => $token]);
+                    $user = $stmt->fetch();
+
+                    if ($user) {
+                        if (strtolower($user['status']) === 'active' && (int)($user['is_active'] ?? 1) === 1) {
+                            $verified = true;
+                            $type     = 'info';
+                            $message  = 'Your account is already active. You can sign in right away.';
+                        } else {
+                            // Update user status to active and clear token
+                            $updateStmt = $pdo->prepare("UPDATE users SET status = 'active', is_active = 1, token = NULL WHERE id = :id");
+                            $updateStmt->execute([':id' => $user['id']]);
+                            $verified = true;
+                            $type     = 'success';
+                            $message  = 'Your account has been activated successfully! You can now sign in.';
+                        }
+                    } else {
+                        // Check if user exists and is already active (token already cleared)
+                        $checkStmt = $pdo->prepare("SELECT id, status, is_active FROM users WHERE email = :email LIMIT 1");
+                        $checkStmt->execute([':email' => $email]);
+                        $activeUser = $checkStmt->fetch();
+
+                        if ($activeUser && strtolower($activeUser['status']) === 'active' && (int)($activeUser['is_active'] ?? 1) === 1) {
+                            $verified = true;
+                            $type     = 'info';
+                            $message  = 'Your account has already been verified and is active. Please sign in.';
+                        } else if ($activeUser) {
+                            $message = 'Invalid or expired activation link. Please register again or request a new link.';
+                        } else {
+                            $message = 'The email address <strong>' . htmlspecialchars($email) . '</strong> is not registered. Please sign up first.';
+                        }
+                    }
+                } catch (PDOException $e) {
+                    $message = 'Database error during verification: ' . $e->getMessage();
+                }
+            }
+        }
+
+        // Store flash message in session for login page
+        if ($verified) {
+            $_SESSION['flash_success'] = $message;
+        } else {
+            $_SESSION['flash_error'] = $message;
+        }
+
+        $this->view('pages/verify_email', [
+            'pageTitle' => 'Account Verification - MediMax.com',
+            'verified'  => $verified,
+            'message'   => $message,
+            'type'      => $type,
+            'email'     => $email
+        ]);
+    }
+
+    /**
+     * Check if email is already registered via AJAX (matching MCA_2026 check_duplicate_Email.php)
+     */
+    public function checkDuplicateEmail() {
+        header('Content-Type: text/plain; charset=UTF-8');
+        $email = trim($_REQUEST['email'] ?? ($_REQUEST['email1'] ?? ''));
+
+        if ($email === '') {
+            echo 'false';
+            exit;
+        }
+
+        $pdo = Database::getConnection();
+        if (!$pdo) {
+            echo 'false';
+            exit;
+        }
+
+        try {
+            $stmt = $pdo->prepare("SELECT id, status FROM users WHERE email = :email LIMIT 1");
+            $stmt->execute([':email' => $email]);
+            $user = $stmt->fetch();
+
+            if ($user) {
+                echo 'true';  // Email is registered
+            } else {
+                echo 'false'; // Email is not registered
+            }
+        } catch (Exception $e) {
+            echo 'false';
+        }
+        exit;
     }
 
     /**

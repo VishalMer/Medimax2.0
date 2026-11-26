@@ -3,24 +3,31 @@
  * MediMax Bootstrap - Application Configuration
  */
 
-// Base URL - adjust if project is in a different folder
-define('BASE_URL', '/MediMax/');
-
-// Application name
-define('APP_NAME', 'MediMax');
-
 // Application paths
+define('ROOT_PATH', dirname(__DIR__));
 define('APP_PATH', dirname(__DIR__) . '/app');
 define('PUBLIC_PATH', dirname(__DIR__) . '/public');
 define('CONFIG_PATH', dirname(__DIR__) . '/config');
 
+// Load environment variables (.env)
+require_once APP_PATH . '/core/env.php';
+
+// Base URL - adjust if project is in a different folder
+define('BASE_URL', '/MediMax/');
+
+// Application name
+define('APP_NAME', env('APP_NAME', 'MediMax'));
+
 // Database configuration (Default XAMPP MySQL)
-if (!defined('DB_HOST'))    define('DB_HOST', 'localhost');
-if (!defined('DB_PORT'))    define('DB_PORT', '3306');
-if (!defined('DB_NAME'))    define('DB_NAME', 'medimax_db');
-if (!defined('DB_USER'))    define('DB_USER', 'root');
-if (!defined('DB_PASS'))    define('DB_PASS', '');
-if (!defined('DB_CHARSET')) define('DB_CHARSET', 'utf8mb4');
+if (!defined('DB_HOST'))    define('DB_HOST', env('DB_HOST', 'localhost'));
+if (!defined('DB_PORT'))    define('DB_PORT', env('DB_PORT', '3306'));
+if (!defined('DB_NAME'))    define('DB_NAME', env('DB_NAME', 'medimax_db'));
+if (!defined('DB_USER'))    define('DB_USER', env('DB_USER', 'root'));
+if (!defined('DB_PASS'))    define('DB_PASS', env('DB_PASS', ''));
+if (!defined('DB_CHARSET')) define('DB_CHARSET', env('DB_CHARSET', 'utf8mb4'));
+
+// Load Mailer helper (PHPMailer & SMTP settings)
+require_once APP_PATH . '/core/mailer.php';
 
 // Asset helper function with automatic subfolder resolution for images
 function asset($path) {

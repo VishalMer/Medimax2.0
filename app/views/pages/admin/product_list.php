@@ -77,18 +77,20 @@ foreach ($rows as $p) {
                 </button>
               </td>
               <td class="is-actions text-end">
-                <a class="btn-mm btn-mm-light btn-mm-sm" href="<?= url('admin-edit-product') ?>&amp;id=<?= $pId ?>">
-                  <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i><span>Edit</span>
-                </a>
-                <button type="button" 
-                        class="btn-mm <?= $isActive ? 'btn-mm-danger' : 'btn-mm-teal' ?> btn-mm-sm action-soft-toggle"
-                        data-type="product"
-                        data-id="<?= $pId ?>" 
-                        data-action="<?= $isActive ? 'deactivate' : 'activate' ?>"
-                        data-name="<?= htmlspecialchars($pName) ?>">
-                  <i class="fa-solid <?= $isActive ? 'fa-eye-slash' : 'fa-eye' ?>" aria-hidden="true"></i>
-                  <span><?= $isActive ? 'Deactivate' : 'Activate' ?></span>
-                </button>
+                <div class="mm-table-actions">
+                  <a class="btn-mm btn-mm-light btn-mm-sm" href="<?= url('admin-edit-product') ?>&amp;id=<?= $pId ?>">
+                    <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i><span>Edit</span>
+                  </a>
+                  <button type="button" 
+                          class="btn-mm <?= $isActive ? 'btn-mm-danger' : 'btn-mm-teal' ?> btn-mm-sm action-soft-toggle"
+                          data-type="product"
+                          data-id="<?= $pId ?>" 
+                          data-action="<?= $isActive ? 'deactivate' : 'activate' ?>"
+                          data-name="<?= htmlspecialchars($pName) ?>">
+                    <i class="fa-solid <?= $isActive ? 'fa-eye-slash' : 'fa-eye' ?>" aria-hidden="true"></i>
+                    <span><?= $isActive ? 'Deactivate' : 'Activate' ?></span>
+                  </button>
+                </div>
               </td>
             </tr>
           <?php endforeach; ?>

@@ -93,18 +93,20 @@ $roleTone = static function (string $role): string {
                 </button>
               </td>
               <td class="is-actions text-end">
-                <a class="btn-mm btn-mm-light btn-mm-sm" href="<?= url('admin-edit-user') ?>&amp;id=<?= $uId ?>">
-                  <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i><span>Edit</span>
-                </a>
-                <button type="button" 
-                        class="btn-mm <?= $isActive ? 'btn-mm-danger' : 'btn-mm-teal' ?> btn-mm-sm action-soft-toggle"
-                        data-type="user"
-                        data-id="<?= $uId ?>" 
-                        data-action="<?= $isActive ? 'deactivate' : 'activate' ?>"
-                        data-name="<?= htmlspecialchars($uName) ?>">
-                  <i class="fa-solid <?= $isActive ? 'fa-user-slash' : 'fa-user-check' ?>" aria-hidden="true"></i>
-                  <span><?= $isActive ? 'Deactivate' : 'Activate' ?></span>
-                </button>
+                <div class="mm-table-actions">
+                  <a class="btn-mm btn-mm-light btn-mm-sm" href="<?= url('admin-edit-user') ?>&amp;id=<?= $uId ?>">
+                    <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i><span>Edit</span>
+                  </a>
+                  <button type="button" 
+                          class="btn-mm <?= $isActive ? 'btn-mm-danger' : 'btn-mm-teal' ?> btn-mm-sm action-soft-toggle"
+                          data-type="user"
+                          data-id="<?= $uId ?>" 
+                          data-action="<?= $isActive ? 'deactivate' : 'activate' ?>"
+                          data-name="<?= htmlspecialchars($uName) ?>">
+                    <i class="fa-solid <?= $isActive ? 'fa-user-slash' : 'fa-user-check' ?>" aria-hidden="true"></i>
+                    <span><?= $isActive ? 'Deactivate' : 'Activate' ?></span>
+                  </button>
+                </div>
               </td>
             </tr>
           <?php endforeach; ?>

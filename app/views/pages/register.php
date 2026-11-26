@@ -75,6 +75,7 @@
           <label for="email">Email</label>
           <input class="mm-input" type="email" id="email" name="email"
                autocomplete="email" placeholder="you@example.com" required data-validation="required email"
+               onblur="setupEmailCheck()"
                value="<?= htmlspecialchars($old['email'] ?? '') ?>">
         </div>
         <p class="error-text" id="emailError" aria-live="polite"></p>
@@ -109,5 +110,35 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <!-- app.js -->
   <script src="<?= asset('js/app.js') ?>"></script>
+
+  <script>
+  function setupEmailCheck() {
+      var email = $('#email').val().trim();
+      if (email === '') return;
+
+      var emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+      if (!emailRegex.test(email)) return;
+
+      $.ajax({
+          type: 'GET',
+          url: 'check_duplicate_Email.php',
+          data: {
+              email1: email
+          },
+          success: function(response) {
+              if (response.trim() === 'true') {
+                  $('#emailError').text('Email already registered.').show();
+                  $('#email').addClass('is-invalid').removeClass('is-valid');
+                  $('#emailError').addClass('text-danger').removeClass('text-success');
+              } else {
+                  $('#emailError').text('This email is available.').show();
+                  $('#email').removeClass('is-invalid').addClass('is-valid');
+                  $('#emailError').addClass('text-success').removeClass('text-danger');
+              }
+          }
+      });
+  }
+  window.setupEmailCheck = setupEmailCheck;
+  </script>
 </body>
 </html>

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `image` varchar(255) NOT NULL DEFAULT 'default_pfp.jpg' COMMENT 'Profile photo filename in public/images/profiles/',
   `phone` varchar(20) DEFAULT NULL COMMENT 'Optional contact phone number',
   `status` enum('active','inactive','suspended') NOT NULL DEFAULT 'active',
+  `token` varchar(255) DEFAULT NULL COMMENT 'Account activation verification token',
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
@@ -27,6 +28,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   UNIQUE KEY `unique_username` (`username`),
   KEY `idx_users_role` (`role`),
   KEY `idx_users_status` (`status`),
+  KEY `idx_users_token` (`token`),
   KEY `idx_users_is_active` (`is_active`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Users, administrators, and store owners';
 
@@ -342,4 +344,25 @@ WHERE NOT EXISTS (SELECT 1 FROM `coupons` WHERE `code` = 'HEALTH15');
 INSERT INTO `coupons` (`code`, `title`, `description`, `discount_type`, `discount_value`, `minimum_order_value`, `maximum_discount`, `expiry_date`, `is_active`)
 SELECT 'WELCOME100', 'Rs. 100 OFF', 'Welcome discount for all shoppers', 'fixed', 100, 999, 100, '2028-12-31', 1
 WHERE NOT EXISTS (SELECT 1 FROM `coupons` WHERE `code` = 'WELCOME100');
+
+-- 4. Password Reset OTP management (from MCA_2026)
+CREATE TABLE IF NOT EXISTS `password_reset_otps` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `email` varchar(180) NOT NULL,
+  `otp` varchar(10) NOT NULL,
+  `expires_at` datetime NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  INDEX `idx_email` (`email`),
+  INDEX `idx_expires` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Active 2-minute OTPs for password recovery';
+
+-- 5. Password reset attempt logs for 24-hour rate limiting (from MCA_2026)
+CREATE TABLE IF NOT EXISTS `password_reset_attempts` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `email` varchar(180) NOT NULL,
+  `ip_address` varchar(45) NULL DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  INDEX `idx_email_time` (`email`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Tracks OTP generation attempts for 24-hour rate limiting';
+
 SET FOREIGN_KEY_CHECKS = 1;
