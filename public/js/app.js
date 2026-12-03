@@ -217,10 +217,10 @@
           }
 
           if (errorMessage) {
-            errorSpan.text(errorMessage).show();
+            errorSpan.removeClass('text-success is-success').addClass('text-danger').text(errorMessage).show();
             field.addClass('is-invalid').removeClass('is-valid').attr('aria-invalid', 'true');
           } else {
-            errorSpan.text('').hide();
+            errorSpan.removeClass('text-success is-success text-danger').text('').hide();
             field.removeClass('is-invalid').addClass('is-valid').attr('aria-invalid', 'false');
           }
           return !errorMessage;

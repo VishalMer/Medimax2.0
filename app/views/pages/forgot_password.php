@@ -27,9 +27,9 @@
       <p class="eyebrow">Licensed chemist &middot; Since 2019</p>
       <h2 class="title-page">Your medicine cabinet, kept in order.</h2>
       <ul class="auth-aside__list">
-        <li><i class="fas fa-shield-halved" aria-hidden="true"></i><span>Encrypted, time-limited password recovery tokens.</span></li>
-        <li><i class="fas fa-envelope-circle-check" aria-hidden="true"></i><span>Instructions sent directly to your registered address.</span></li>
-        <li><i class="fas fa-headset" aria-hidden="true"></i><span>Our pharmacy support desk is available Mon–Sat.</span></li>
+        <li><i class="fas fa-shield-halved" aria-hidden="true"></i><span>Encrypted, time-limited 6-digit OTP verification.</span></li>
+        <li><i class="fas fa-envelope-circle-check" aria-hidden="true"></i><span>One-time code sent straight to your registered email.</span></li>
+        <li><i class="fas fa-headset" aria-hidden="true"></i><span>Our pharmacy support desk is available Mon&ndash;Sat.</span></li>
       </ul>
     </div>
 
@@ -45,46 +45,38 @@
         MediMax
       </a>
 
-      <?php if (!empty($sent)): ?>
-        <p class="eyebrow">Password assistance</p>
-        <h1>Check your inbox</h1>
-        <p class="lede">We've sent password reset instructions to <strong><?= htmlspecialchars($submittedEmail ?? 'your email') ?></strong>.</p>
+      <p class="eyebrow">Step 1 of 3 &middot; Password recovery</p>
+      <h1>Forgot password</h1>
+      <p class="lede">Enter your registered username or email address. We&rsquo;ll verify your account and send a 6-digit OTP valid for 2 minutes.</p>
 
-        <div class="alert alert-info d-flex align-items-center gap-2 py-2 px-3 mb-4 rounded-3" role="alert" style="font-size: .88rem; line-height: 1.4;">
-          <i class="fas fa-circle-info flex-shrink-0"></i>
-          <div>Didn't get the email? Check your spam folder. The link expires in 15 minutes.</div>
+      <?php if (!empty($errorMessage)): ?>
+        <div class="alert alert-danger d-flex align-items-center gap-2 py-2 px-3 mb-3 rounded-3" role="alert" style="font-size: .88rem; line-height: 1.4;">
+          <i class="fas fa-circle-exclamation flex-shrink-0 text-danger"></i>
+          <div><?= $errorMessage ?></div>
         </div>
-
-        <a href="<?= url('login') ?>" class="btn-mm btn-mm-primary btn-mm-lg btn-mm-block mb-2">
-          <i class="fas fa-arrow-right-to-bracket" aria-hidden="true"></i><span>Return to Sign in</span>
-        </a>
-
-        <p class="auth-alt">
-          <a href="<?= url('forgot-password') ?>" style="color:var(--ink-60);font-weight:600;">Try another email</a>
-        </p>
-
-      <?php else: ?>
-        <p class="eyebrow">Password assistance</p>
-        <h1>Forgot password</h1>
-        <p class="lede">Use the username or email you registered with.</p>
-
-        <form method="post" id="forgotPasswordForm" action="<?= url('forgot-password') ?>" novalidate>
-          <div class="mm-field">
-            <label for="identifier">Username or email</label>
-            <input class="mm-input" type="text" id="identifier" name="identifier"
-                   autocomplete="username" placeholder="Username or email (e.g. userA)" required
-                   value="<?= htmlspecialchars($_POST['identifier'] ?? '') ?>">
-          </div>
-          <p class="error-text" id="identifierError" aria-live="polite"></p>
-
-          <button type="submit" class="btn-mm btn-mm-primary btn-mm-lg btn-mm-block">
-            <i class="fas fa-paper-plane" aria-hidden="true"></i><span>Send reset link</span>
-          </button>
-
-          <p class="auth-alt">Remember your password? <a href="<?= url('login') ?>">Sign in</a></p>
-          <p class="auth-alt mt-1">New to MediMax? <a href="<?= url('register') ?>">Create an account</a></p>
-        </form>
       <?php endif; ?>
+
+      <form method="post" id="forgotPasswordForm" action="<?= url('forgot-password') ?>" novalidate>
+        <div class="mm-field">
+          <label for="identifier">Username or email</label>
+          <input class="mm-input" type="text" id="identifier" name="identifier"
+                 autocomplete="username" placeholder="e.g. vishal or you@example.com" required
+                 data-validation="required min" data-min="3"
+                 onblur="checkForgotAccount()"
+                 value="<?= htmlspecialchars($identifier ?? '') ?>">
+          <p class="mb-0 mt-1" style="font-size: .74rem; color: var(--ink-40);">
+            Max <?= (int)($maxAttempts ?? 5) ?> OTP requests allowed per 24 hours &middot; OTP valid for 2 minutes.
+          </p>
+        </div>
+        <p class="error-text" id="identifierError" aria-live="polite"></p>
+
+        <button type="submit" class="btn-mm btn-mm-primary btn-mm-lg btn-mm-block" id="submitOtpBtn">
+          <i class="fas fa-paper-plane" aria-hidden="true"></i><span>Send Verification OTP</span>
+        </button>
+
+        <p class="auth-alt">Remember your password? <a href="<?= url('login') ?>">Sign in</a></p>
+        <p class="auth-alt mt-1">New to MediMax? <a href="<?= url('register') ?>">Create an account</a></p>
+      </form>
 
       <p class="auth-foot">
         <a href="<?= url() ?>" style="color:var(--ink-60)">&larr; Back to the shop</a>
@@ -93,5 +85,57 @@
     </div>
   </main>
 
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="<?= asset('js/app.js') ?>"></script>
+  <script>
+    function checkForgotAccount() {
+      var val = $('#identifier').val().trim();
+      if (val.length < 3) return;
+
+      $.ajax({
+        url: '<?= url("check-forgot-account") ?>',
+        type: 'GET',
+        dataType: 'json',
+        data: { identifier: val },
+        success: function (res) {
+          var errEl = $('#identifierError');
+          var inputEl = $('#identifier');
+          if (res && res.exists && res.active) {
+            inputEl.removeClass('is-invalid').addClass('is-valid').removeAttr('data-account-invalid');
+            errEl.text(res.message)
+                 .css({ color: 'var(--ok, #1F7A55)', display: 'block' })
+                 .removeClass('text-danger')
+                 .addClass('text-success is-success');
+            $('#submitOtpBtn').prop('disabled', false);
+          } else {
+            inputEl.addClass('is-invalid').removeClass('is-valid').attr('data-account-invalid', '1');
+            errEl.text((res && res.message) ? res.message : 'Account not found or inactive.')
+                 .css({ color: 'var(--danger, #B4342B)', display: 'block' })
+                 .removeClass('text-success is-success')
+                 .addClass('text-danger');
+            $('#submitOtpBtn').prop('disabled', true);
+          }
+        }
+      });
+    }
+    window.checkForgotAccount = checkForgotAccount;
+
+    $(document).ready(function () {
+      $(document).on('input', '#identifier', function () {
+        $('#submitOtpBtn').prop('disabled', false);
+        $(this).removeClass('is-invalid is-valid').removeAttr('data-account-invalid');
+        $('#identifierError').hide().text('').removeClass('text-danger text-success is-success');
+      });
+
+      $('#forgotPasswordForm').on('submit', function (e) {
+        if ($('#identifier').attr('data-account-invalid') === '1') {
+          e.preventDefault();
+          $('#identifier').addClass('is-invalid').removeClass('is-valid');
+          $('#identifierError').show();
+          return false;
+        }
+      });
+    });
+  </script>
 </body>
 </html>

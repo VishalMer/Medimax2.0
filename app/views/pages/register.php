@@ -126,19 +126,31 @@
               email1: email
           },
           success: function(response) {
+              var errEl = $('#emailError');
+              var emailEl = $('#email');
               if (response.trim() === 'true') {
-                  $('#emailError').text('Email already registered.').show();
-                  $('#email').addClass('is-invalid').removeClass('is-valid');
-                  $('#emailError').addClass('text-danger').removeClass('text-success');
+                  errEl.text('Email already registered.')
+                       .removeClass('text-success is-success')
+                       .addClass('text-danger')
+                       .show();
+                  emailEl.addClass('is-invalid').removeClass('is-valid');
               } else {
-                  $('#emailError').text('This email is available.').show();
-                  $('#email').removeClass('is-invalid').addClass('is-valid');
-                  $('#emailError').addClass('text-success').removeClass('text-danger');
+                  errEl.text('This email is available.')
+                       .removeClass('text-danger')
+                       .addClass('text-success is-success')
+                       .show();
+                  emailEl.removeClass('is-invalid').addClass('is-valid');
               }
           }
       });
   }
   window.setupEmailCheck = setupEmailCheck;
+
+  $(document).ready(function () {
+      $(document).on('input', '#email', function () {
+          $('#emailError').removeClass('text-success is-success text-danger');
+      });
+  });
   </script>
 </body>
 </html>
