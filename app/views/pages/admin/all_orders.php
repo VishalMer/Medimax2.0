@@ -2,21 +2,61 @@
 ob_start();
 
 $rows = $orders ?? [];
-$revenue = 0.0;
-$awaitingPay = 0;
-$awaitingDelivery = 0;
-foreach ($rows as $o) {
-    $revenue += (float) ($o['price'] ?? 0) * (int) ($o['quantity'] ?? 1);
-    if (($o['payment']  ?? '') !== 'Completed') { $awaitingPay++; }
-    if (($o['delivery'] ?? '') !== 'Delivered') { $awaitingDelivery++; }
-}
+$summary = $summary ?? [
+    'total_all'         => count($rows),
+    'awaiting_payment'  => 0,
+    'awaiting_delivery' => 0,
+    'total_revenue'     => 0.0,
+];
+$filters = $filters ?? [
+    'q'        => '',
+    'payment'  => 'all',
+    'delivery' => 'all',
+    'per_page' => 10,
+];
+$pagination = $pagination ?? [
+    'current_page' => 1,
+    'per_page'     => 10,
+    'total_items'  => count($rows),
+    'total_pages'  => 1,
+    'showing_from' => count($rows) > 0 ? 1 : 0,
+    'showing_to'   => count($rows),
+];
+
+$perPage          = (int)($pagination['per_page'] ?? 10);
+$revenue          = (float)($summary['total_revenue'] ?? 0);
+$awaitingPay      = (int)($summary['awaiting_payment'] ?? 0);
+$awaitingDelivery = (int)($summary['awaiting_delivery'] ?? 0);
+
+$buildPageUrl = static function (int $targetPage) use ($filters): string {
+    $params = ['page' => 'admin-orders'];
+    if ($filters['q'] !== '') {
+        $params['q'] = $filters['q'];
+    }
+    if ($filters['payment'] !== '' && $filters['payment'] !== 'all') {
+        $params['payment'] = $filters['payment'];
+    }
+    if ($filters['delivery'] !== '' && $filters['delivery'] !== 'all') {
+        $params['delivery'] = $filters['delivery'];
+    }
+    $pp = (int)$filters['per_page'];
+    if ($pp !== 10) {
+        $params['per_page'] = $pp;
+    }
+    if ($targetPage > 1) {
+        $params['pg'] = $targetPage;
+    }
+    return BASE_URL . '?' . http_build_query($params);
+};
+
+$hasActiveFilter = ($filters['q'] !== '' || $filters['payment'] !== 'all' || $filters['delivery'] !== 'all');
 ?>
 
 <div class="admin-section-head">
   <div>
     <p class="eyebrow">Fulfilment</p>
     <h2 class="title-section mt-2 mb-0">All orders</h2>
-    <p><span class="num"><?= count($rows) ?></span> orders &middot; <span class="num">&#8377;<?= number_format($revenue, 2) ?></span> booked</p>
+    <p><span class="num"><?= (int)$summary['total_all'] ?></span> orders &middot; <span class="num">&#8377;<?= number_format($revenue, 2) ?></span> booked</p>
   </div>
 </div>
 
@@ -31,6 +71,56 @@ foreach ($rows as $o) {
       'title' => 'Booked value', 'value' => '₹' . number_format($revenue, 2), 'icon' => 'fas fa-indian-rupee-sign',
   ]); ?>
 </div>
+
+<form method="get" action="<?= BASE_URL ?>" class="mm-filter-bar" id="orderFilterForm">
+  <input type="hidden" name="page" value="admin-orders">
+
+  <div class="mm-filter-bar__search">
+    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+    <input type="search"
+           name="q"
+           class="mm-input mm-filter-input"
+           value="<?= htmlspecialchars($filters['q']) ?>"
+           placeholder="Search by order #, customer, email, or product..."
+           aria-label="Search orders">
+  </div>
+
+  <div class="mm-filter-bar__controls">
+    <select name="payment" class="mm-input mm-filter-select" aria-label="Filter by payment status" onchange="this.form.submit()">
+      <option value="all">All payments</option>
+      <?php foreach (['Pending', 'Completed', 'Failed', 'Refunded'] as $pStatus): ?>
+        <option value="<?= $pStatus ?>" <?= $filters['payment'] === $pStatus ? 'selected' : '' ?>><?= $pStatus ?></option>
+      <?php endforeach; ?>
+    </select>
+
+    <select name="delivery" class="mm-input mm-filter-select" aria-label="Filter by delivery status" onchange="this.form.submit()">
+      <option value="all">All delivery</option>
+      <?php foreach (['Processing', 'Shipped', 'Delivered', 'Cancelled'] as $dStatus): ?>
+        <option value="<?= $dStatus ?>" <?= $filters['delivery'] === $dStatus ? 'selected' : '' ?>><?= $dStatus ?></option>
+      <?php endforeach; ?>
+    </select>
+
+    <div class="mm-perpage-wrap">
+      <label for="orderPerPageSelect" class="mm-perpage-label">Show</label>
+      <select id="orderPerPageSelect" name="per_page" class="mm-input mm-filter-select mm-filter-select--sm" onchange="this.form.submit()">
+        <?php foreach ([5, 10, 15, 25, 50] as $opt): ?>
+          <option value="<?= $opt ?>" <?= ($perPage === $opt) ? 'selected' : '' ?>><?= $opt ?> / page</option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+
+    <button type="submit" class="btn-mm btn-mm-primary btn-mm-sm">
+      <i class="fa-solid fa-filter" aria-hidden="true"></i><span>Apply</span>
+    </button>
+
+    <?php if ($hasActiveFilter): ?>
+      <a href="<?= url('admin-orders') . ($perPage !== 10 ? '&amp;per_page=' . $perPage : '') ?>"
+         class="btn-mm btn-mm-light btn-mm-sm" title="Reset filters">
+        <i class="fa-solid fa-rotate-left" aria-hidden="true"></i><span>Reset</span>
+      </a>
+    <?php endif; ?>
+  </div>
+</form>
 
 <div class="mm-table-wrap">
   <div class="mm-table-scroll">
@@ -113,13 +203,24 @@ foreach ($rows as $o) {
           <tr>
             <td colspan="8" class="mm-table__empty">
               <i class="fas fa-receipt" aria-hidden="true"></i>
-              No orders yet.
+              <?php if ($hasActiveFilter): ?>
+                No orders match your current filter. <a href="<?= url('admin-orders') ?>">Clear all filters</a>.
+              <?php else: ?>
+                No orders yet.
+              <?php endif; ?>
             </td>
           </tr>
         <?php endif; ?>
       </tbody>
     </table>
   </div>
+
+  <?php Controller::component('admin_pagination', [
+      'pagination'   => $pagination,
+      'buildPageUrl' => $buildPageUrl,
+      'itemLabel'    => 'orders',
+      'ariaLabel'    => 'Orders pagination',
+  ]); ?>
 </div>
 
 <script>

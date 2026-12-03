@@ -161,8 +161,10 @@ if (!empty($currentReqUri) && strpos($currentReqUri, 'page=change-password') ===
 <div class="account-menu d-none" id="profileOptions">
   <?php if ($isLoggedIn): ?>
     <div class="account-menu__head">
-      <p class="eyebrow eyebrow--muted mb-1">Signed in</p>
-      <strong style="font-size:.92rem"><?= htmlspecialchars($displayHeaderName) ?></strong>
+      <div class="account-menu__top">
+        <p class="eyebrow eyebrow--muted mb-0">Signed in</p>
+        <strong class="account-menu__name"><?= htmlspecialchars($displayHeaderName) ?></strong>
+      </div>
       <?php if (!empty($navUser['username'])): ?>
         <div style="font-size:.78rem;color:var(--primary-teal,#26547C);font-weight:600">@<?= htmlspecialchars($navUser['username']) ?></div>
       <?php endif; ?>

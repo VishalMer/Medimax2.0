@@ -2,14 +2,53 @@
 ob_start();
 
 $rows = $users ?? [];
-$byRole = [];
-$activeCount = 0;
-foreach ($rows as $u) {
-    $r = $u['role'] ?? 'customer';
-    $byRole[$r] = ($byRole[$r] ?? 0) + 1;
-    $isActive = isset($u['is_active']) ? ((int)$u['is_active'] === 1) : (($u['status'] ?? 'active') === 'active');
-    if ($isActive) { $activeCount++; }
-}
+$summary = $summary ?? [
+    'total_all'    => count($rows),
+    'active_all'   => count(array_filter($rows, fn($u) => isset($u['is_active']) ? ((int)$u['is_active'] === 1) : (($u['status'] ?? 'active') === 'active'))),
+    'inactive_all' => 0,
+    'by_role'      => [],
+];
+$filters = $filters ?? [
+    'q'        => '',
+    'role'     => 'all',
+    'status'   => 'all',
+    'per_page' => 10,
+];
+$pagination = $pagination ?? [
+    'current_page' => 1,
+    'per_page'     => 10,
+    'total_items'  => count($rows),
+    'total_pages'  => 1,
+    'showing_from' => count($rows) > 0 ? 1 : 0,
+    'showing_to'   => count($rows),
+];
+
+$perPage = (int)($pagination['per_page'] ?? 10);
+$byRole  = $summary['by_role'] ?? [];
+
+$buildPageUrl = static function (int $targetPage, ?string $overrideStatus = null) use ($filters): string {
+    $params = ['page' => 'admin-users'];
+    if ($filters['q'] !== '') {
+        $params['q'] = $filters['q'];
+    }
+    if ($filters['role'] !== '' && $filters['role'] !== 'all') {
+        $params['role'] = $filters['role'];
+    }
+    $status = $overrideStatus ?? $filters['status'];
+    if ($status !== '' && $status !== 'all') {
+        $params['status'] = $status;
+    }
+    $pp = (int)$filters['per_page'];
+    if ($pp !== 10) {
+        $params['per_page'] = $pp;
+    }
+    if ($targetPage > 1) {
+        $params['pg'] = $targetPage;
+    }
+    return BASE_URL . '?' . http_build_query($params);
+};
+
+$hasActiveFilter = ($filters['q'] !== '' || ($filters['role'] !== '' && $filters['role'] !== 'all') || $filters['status'] !== 'all');
 
 $roleTone = static function (string $role): string {
     return match ($role) {
@@ -25,7 +64,7 @@ $roleTone = static function (string $role): string {
     <p class="eyebrow">People</p>
     <h2 class="title-section mt-2 mb-0">Users</h2>
     <p>
-      <span class="num"><?= count($rows) ?></span> accounts (<span class="num"><?= $activeCount ?></span> active)
+      <span class="num"><?= (int)$summary['total_all'] ?></span> accounts (<span class="num"><?= (int)$summary['active_all'] ?></span> active)
       <?php if ($byRole): ?>
         &middot;
         <?php $bits = []; foreach ($byRole as $r => $n) { $bits[] = $n . ' ' . $r; } echo htmlspecialchars(implode(', ', $bits)); ?>
@@ -36,6 +75,67 @@ $roleTone = static function (string $role): string {
     <i class="fas fa-user-plus" aria-hidden="true"></i><span>Add user</span>
   </a>
 </div>
+
+<form method="get" action="<?= BASE_URL ?>" class="mm-filter-bar" id="userFilterForm">
+  <input type="hidden" name="page" value="admin-users">
+  <?php if ($filters['status'] !== 'all'): ?>
+    <input type="hidden" name="status" value="<?= htmlspecialchars($filters['status']) ?>">
+  <?php endif; ?>
+
+  <div class="mm-filter-bar__search">
+    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+    <input type="search"
+           name="q"
+           class="mm-input mm-filter-input"
+           value="<?= htmlspecialchars($filters['q']) ?>"
+           placeholder="Search by name, @username, or email..."
+           aria-label="Search users">
+  </div>
+
+  <div class="mm-filter-bar__controls">
+    <select name="role" class="mm-input mm-filter-select" aria-label="Filter by role" onchange="this.form.submit()">
+      <option value="all">All roles</option>
+      <option value="customer" <?= $filters['role'] === 'customer' ? 'selected' : '' ?>>Customer</option>
+      <option value="admin" <?= $filters['role'] === 'admin' ? 'selected' : '' ?>>Admin</option>
+      <option value="owner" <?= $filters['role'] === 'owner' ? 'selected' : '' ?>>Owner</option>
+    </select>
+
+    <div class="mm-status-pills" role="group" aria-label="Filter by user status">
+      <a href="<?= htmlspecialchars($buildPageUrl(1, 'all')) ?>"
+         class="mm-status-pill <?= $filters['status'] === 'all' ? 'is-active' : '' ?>">
+        All <span class="num"><?= (int)$summary['total_all'] ?></span>
+      </a>
+      <a href="<?= htmlspecialchars($buildPageUrl(1, 'active')) ?>"
+         class="mm-status-pill <?= $filters['status'] === 'active' ? 'is-active' : '' ?>">
+        Active <span class="num"><?= (int)$summary['active_all'] ?></span>
+      </a>
+      <a href="<?= htmlspecialchars($buildPageUrl(1, 'inactive')) ?>"
+         class="mm-status-pill <?= $filters['status'] === 'inactive' ? 'is-active' : '' ?>">
+        Inactive <span class="num"><?= (int)$summary['inactive_all'] ?></span>
+      </a>
+    </div>
+
+    <div class="mm-perpage-wrap">
+      <label for="userPerPageSelect" class="mm-perpage-label">Show</label>
+      <select id="userPerPageSelect" name="per_page" class="mm-input mm-filter-select mm-filter-select--sm" onchange="this.form.submit()">
+        <?php foreach ([5, 10, 15, 25, 50] as $opt): ?>
+          <option value="<?= $opt ?>" <?= ($perPage === $opt) ? 'selected' : '' ?>><?= $opt ?> / page</option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+
+    <button type="submit" class="btn-mm btn-mm-primary btn-mm-sm">
+      <i class="fa-solid fa-filter" aria-hidden="true"></i><span>Apply</span>
+    </button>
+
+    <?php if ($hasActiveFilter): ?>
+      <a href="<?= url('admin-users') . ($perPage !== 10 ? '&amp;per_page=' . $perPage : '') ?>"
+         class="btn-mm btn-mm-light btn-mm-sm" title="Reset filters">
+        <i class="fa-solid fa-rotate-left" aria-hidden="true"></i><span>Reset</span>
+      </a>
+    <?php endif; ?>
+  </div>
+</form>
 
 <div class="mm-table-wrap">
   <div class="mm-table-scroll">
@@ -114,13 +214,24 @@ $roleTone = static function (string $role): string {
           <tr>
             <td colspan="6" class="mm-table__empty">
               <i class="fas fa-users" aria-hidden="true"></i>
-              No users yet. <a href="<?= url('admin-add-user') ?>">Add the first one</a>.
+              <?php if ($hasActiveFilter): ?>
+                No users match your current filter. <a href="<?= url('admin-users') ?>">Clear all filters</a>.
+              <?php else: ?>
+                No users yet. <a href="<?= url('admin-add-user') ?>">Add the first one</a>.
+              <?php endif; ?>
             </td>
           </tr>
         <?php endif; ?>
       </tbody>
     </table>
   </div>
+
+  <?php Controller::component('admin_pagination', [
+      'pagination'   => $pagination,
+      'buildPageUrl' => $buildPageUrl,
+      'itemLabel'    => 'users',
+      'ariaLabel'    => 'Users pagination',
+  ]); ?>
 </div>
 
 <p class="mt-3 mb-0" style="font-size:.78rem;color:var(--ink-40)">

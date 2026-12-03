@@ -2,13 +2,57 @@
 ob_start();
 
 $rows = $products ?? [];
-$catalogueValue = 0.0;
-$activeCount = 0;
-foreach ($rows as $p) { 
-    $catalogueValue += (float) ($p['price'] ?? 0);
-    $isActive = isset($p['is_active']) ? ((int)$p['is_active'] === 1) : true;
-    if ($isActive) { $activeCount++; }
-}
+$categoriesList = $categories ?? [];
+$summary = $summary ?? [
+    'total_all'       => count($rows),
+    'active_all'      => count(array_filter($rows, fn($p) => !isset($p['is_active']) || (int)$p['is_active'] === 1)),
+    'inactive_all'    => 0,
+    'catalogue_value' => array_sum(array_map(fn($p) => (float)($p['price'] ?? 0), $rows)),
+];
+$filters = $filters ?? [
+    'q'        => '',
+    'cat'      => 'all',
+    'status'   => 'all',
+    'per_page' => 10,
+];
+$pagination = $pagination ?? [
+    'current_page' => 1,
+    'per_page'     => 10,
+    'total_items'  => count($rows),
+    'total_pages'  => 1,
+    'showing_from' => count($rows) > 0 ? 1 : 0,
+    'showing_to'   => count($rows),
+];
+
+$currentPage = max(1, (int)$pagination['current_page']);
+$totalPages  = max(1, (int)$pagination['total_pages']);
+$totalItems  = (int)$pagination['total_items'];
+$perPage     = (int)$pagination['per_page'];
+
+// Build page URL preserving active search, category, status, and per_page params
+$buildPageUrl = static function (int $targetPage, ?int $overridePerPage = null, ?string $overrideStatus = null) use ($filters): string {
+    $params = ['page' => 'admin-products'];
+    if ($filters['q'] !== '') {
+        $params['q'] = $filters['q'];
+    }
+    if ($filters['cat'] !== '' && $filters['cat'] !== 'all') {
+        $params['cat'] = $filters['cat'];
+    }
+    $status = $overrideStatus ?? $filters['status'];
+    if ($status !== '' && $status !== 'all') {
+        $params['status'] = $status;
+    }
+    $pp = $overridePerPage ?? (int)$filters['per_page'];
+    if ($pp !== 10) {
+        $params['per_page'] = $pp;
+    }
+    if ($targetPage > 1) {
+        $params['pg'] = $targetPage;
+    }
+    return BASE_URL . '?' . http_build_query($params);
+};
+
+$hasActiveFilter = ($filters['q'] !== '' || ($filters['cat'] !== '' && $filters['cat'] !== 'all') || $filters['status'] !== 'all');
 ?>
 
 <div class="admin-section-head">
@@ -16,13 +60,78 @@ foreach ($rows as $p) {
     <p class="eyebrow">Catalogue</p>
     <h2 class="title-section mt-2 mb-0">Products on the shelf</h2>
     <p>
-      <span class="num"><?= count($rows) ?></span> listed (<span class="num"><?= $activeCount ?></span> active on storefront), worth <span class="num">&#8377;<?= number_format($catalogueValue, 2) ?></span> at list price.
+      <span class="num"><?= (int)$summary['total_all'] ?></span> listed
+      (<span class="num" id="activeCatalogueCount"><?= (int)$summary['active_all'] ?></span> active on storefront),
+      worth <span class="num">&#8377;<?= number_format((float)$summary['catalogue_value'], 2) ?></span> at list price.
     </p>
   </div>
   <a class="btn-mm btn-mm-amber btn-mm-sm" href="<?= url('admin-add-product') ?>">
     <i class="fas fa-plus" aria-hidden="true"></i><span>Add product</span>
   </a>
 </div>
+
+<form method="get" action="<?= BASE_URL ?>" class="mm-filter-bar" id="productFilterForm">
+  <input type="hidden" name="page" value="admin-products">
+  <?php if ($filters['status'] !== 'all'): ?>
+    <input type="hidden" name="status" value="<?= htmlspecialchars($filters['status']) ?>">
+  <?php endif; ?>
+
+  <div class="mm-filter-bar__search">
+    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+    <input type="search"
+           name="q"
+           class="mm-input mm-filter-input"
+           value="<?= htmlspecialchars($filters['q']) ?>"
+           placeholder="Search by product name, SKU, or category..."
+           aria-label="Search products">
+  </div>
+
+  <div class="mm-filter-bar__controls">
+    <select name="cat" class="mm-input mm-filter-select" aria-label="Filter by category" onchange="this.form.submit()">
+      <option value="all">All categories</option>
+      <?php foreach ($categoriesList as $cat): ?>
+        <option value="<?= (int)$cat['id'] ?>" <?= ((string)$filters['cat'] === (string)$cat['id']) ? 'selected' : '' ?>>
+          <?= htmlspecialchars($cat['name']) ?>
+        </option>
+      <?php endforeach; ?>
+    </select>
+
+    <div class="mm-status-pills" role="group" aria-label="Filter by product status">
+      <a href="<?= htmlspecialchars($buildPageUrl(1, null, 'all')) ?>"
+         class="mm-status-pill <?= $filters['status'] === 'all' ? 'is-active' : '' ?>">
+        All <span class="num"><?= (int)$summary['total_all'] ?></span>
+      </a>
+      <a href="<?= htmlspecialchars($buildPageUrl(1, null, 'active')) ?>"
+         class="mm-status-pill <?= $filters['status'] === 'active' ? 'is-active' : '' ?>">
+        Active <span class="num"><?= (int)$summary['active_all'] ?></span>
+      </a>
+      <a href="<?= htmlspecialchars($buildPageUrl(1, null, 'inactive')) ?>"
+         class="mm-status-pill <?= $filters['status'] === 'inactive' ? 'is-active' : '' ?>">
+        Inactive <span class="num"><?= (int)$summary['inactive_all'] ?></span>
+      </a>
+    </div>
+
+    <div class="mm-perpage-wrap">
+      <label for="perPageSelect" class="mm-perpage-label">Show</label>
+      <select id="perPageSelect" name="per_page" class="mm-input mm-filter-select mm-filter-select--sm" onchange="this.form.submit()">
+        <?php foreach ([5, 10, 15, 25, 50] as $opt): ?>
+          <option value="<?= $opt ?>" <?= ($perPage === $opt) ? 'selected' : '' ?>><?= $opt ?> / page</option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+
+    <button type="submit" class="btn-mm btn-mm-primary btn-mm-sm">
+      <i class="fa-solid fa-filter" aria-hidden="true"></i><span>Apply</span>
+    </button>
+
+    <?php if ($hasActiveFilter): ?>
+      <a href="<?= url('admin-products') . ($perPage !== 10 ? '&amp;per_page=' . $perPage : '') ?>"
+         class="btn-mm btn-mm-light btn-mm-sm" title="Reset filters">
+        <i class="fa-solid fa-rotate-left" aria-hidden="true"></i><span>Reset</span>
+      </a>
+    <?php endif; ?>
+  </div>
+</form>
 
 <div class="mm-table-wrap">
   <div class="mm-table-scroll">
@@ -98,13 +207,24 @@ foreach ($rows as $p) {
           <tr>
             <td colspan="6" class="mm-table__empty">
               <i class="fas fa-boxes-stacked" aria-hidden="true"></i>
-              No products yet. <a href="<?= url('admin-add-product') ?>">Add the first one</a>.
+              <?php if ($hasActiveFilter): ?>
+                No products match your current filter. <a href="<?= url('admin-products') ?>">Clear all filters</a>.
+              <?php else: ?>
+                No products yet. <a href="<?= url('admin-add-product') ?>">Add the first one</a>.
+              <?php endif; ?>
             </td>
           </tr>
         <?php endif; ?>
       </tbody>
     </table>
   </div>
+
+  <?php Controller::component('admin_pagination', [
+      'pagination'   => $pagination,
+      'buildPageUrl' => $buildPageUrl,
+      'itemLabel'    => 'products',
+      'ariaLabel'    => 'Products pagination',
+  ]); ?>
 </div>
 
 <p class="mt-3 mb-0" style="font-size:.78rem;color:var(--ink-40)">

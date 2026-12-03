@@ -1016,4 +1016,171 @@
   } else {
     checkSessionToast();
   }
+
+  /* --- Custom Pill Dropdown Enhancer for .mm-filter-select ---------------- */
+  function initCustomFilterSelects() {
+    var selects = document.querySelectorAll('select.mm-filter-select');
+    if (!selects.length) return;
+
+    function closeAll(exceptWrap) {
+      document.querySelectorAll('.mm-select-wrap.is-open').forEach(function (w) {
+        if (w !== exceptWrap) {
+          w.classList.remove('is-open');
+          var trig = w.querySelector('.mm-select-trigger');
+          if (trig) trig.setAttribute('aria-expanded', 'false');
+          w.querySelectorAll('.mm-select-option.is-focused').forEach(function (o) {
+            o.classList.remove('is-focused');
+          });
+        }
+      });
+    }
+
+    selects.forEach(function (select) {
+      if (select.dataset.mmEnhanced === '1') return;
+      select.dataset.mmEnhanced = '1';
+
+      var wrap = document.createElement('div');
+      wrap.className = 'mm-select-wrap';
+      select.parentNode.insertBefore(wrap, select);
+      wrap.appendChild(select);
+      select.classList.add('mm-select-native');
+      select.tabIndex = -1;
+      select.setAttribute('aria-hidden', 'true');
+
+      var trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.className = 'mm-select-trigger';
+      trigger.setAttribute('aria-haspopup', 'listbox');
+      trigger.setAttribute('aria-expanded', 'false');
+      if (select.getAttribute('aria-label')) {
+        trigger.setAttribute('aria-label', select.getAttribute('aria-label'));
+      }
+
+      var labelSpan = document.createElement('span');
+      labelSpan.className = 'mm-select-label';
+      var selectedOption = select.options[select.selectedIndex];
+      labelSpan.textContent = selectedOption ? selectedOption.textContent.trim() : '';
+
+      var chevron = document.createElement('i');
+      chevron.className = 'fa-solid fa-chevron-down mm-select-chevron';
+      chevron.setAttribute('aria-hidden', 'true');
+
+      trigger.appendChild(labelSpan);
+      trigger.appendChild(chevron);
+      wrap.appendChild(trigger);
+
+      var menu = document.createElement('div');
+      menu.className = 'mm-select-menu';
+      menu.setAttribute('role', 'listbox');
+
+      Array.from(select.options).forEach(function (opt, idx) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mm-select-option' + (opt.selected ? ' is-selected' : '');
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', opt.selected ? 'true' : 'false');
+        btn.dataset.value = opt.value;
+        btn.dataset.index = String(idx);
+
+        var textEl = document.createElement('span');
+        textEl.textContent = opt.textContent.trim();
+
+        var checkIcon = document.createElement('i');
+        checkIcon.className = 'fa-solid fa-check mm-select-option__check';
+        checkIcon.setAttribute('aria-hidden', 'true');
+
+        btn.appendChild(textEl);
+        btn.appendChild(checkIcon);
+
+        btn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var changed = (select.value !== opt.value);
+          select.value = opt.value;
+          labelSpan.textContent = opt.textContent.trim();
+
+          menu.querySelectorAll('.mm-select-option').forEach(function (o) {
+            var match = (o === btn);
+            o.classList.toggle('is-selected', match);
+            o.setAttribute('aria-selected', match ? 'true' : 'false');
+          });
+
+          closeAll(null);
+          trigger.focus();
+
+          if (changed) {
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        });
+
+        menu.appendChild(btn);
+      });
+
+      wrap.appendChild(menu);
+
+      trigger.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var isCurrentlyOpen = wrap.classList.contains('is-open');
+        closeAll(null);
+
+        if (!isCurrentlyOpen) {
+          wrap.classList.add('is-open');
+          trigger.setAttribute('aria-expanded', 'true');
+
+          // Align right if menu would overflow viewport right edge
+          menu.classList.remove('is-align-right');
+          var rect = menu.getBoundingClientRect();
+          if (rect.right > window.innerWidth - 12) {
+            menu.classList.add('is-align-right');
+          }
+
+          var activeOpt = menu.querySelector('.mm-select-option.is-selected');
+          if (activeOpt) {
+            activeOpt.scrollIntoView({ block: 'nearest' });
+          }
+        }
+      });
+
+      trigger.addEventListener('keydown', function (e) {
+        var opts = Array.from(menu.querySelectorAll('.mm-select-option'));
+        if (!opts.length) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (!wrap.classList.contains('is-open')) {
+            trigger.click();
+          }
+          var focusedIdx = opts.findIndex(function (o) { return o.classList.contains('is-focused'); });
+          if (focusedIdx < 0) {
+            focusedIdx = opts.findIndex(function (o) { return o.classList.contains('is-selected'); });
+          }
+          var nextIdx = e.key === 'ArrowDown'
+            ? Math.min(opts.length - 1, focusedIdx + 1)
+            : Math.max(0, focusedIdx - 1);
+          opts.forEach(function (o) { o.classList.remove('is-focused'); });
+          opts[nextIdx].classList.add('is-focused');
+          opts[nextIdx].scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'Enter' && wrap.classList.contains('is-open')) {
+          var focused = menu.querySelector('.mm-select-option.is-focused');
+          if (focused) {
+            e.preventDefault();
+            focused.click();
+          }
+        } else if (e.key === 'Escape') {
+          closeAll(null);
+        }
+      });
+    });
+
+    document.addEventListener('click', function () {
+      closeAll(null);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeAll(null);
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initCustomFilterSelects);
+  } else {
+    initCustomFilterSelects();
+  }
 })();

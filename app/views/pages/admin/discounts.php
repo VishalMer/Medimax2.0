@@ -1,55 +1,118 @@
 <?php
 ob_start();
-$allRows = $coupons ?? [];
-$filter = strtolower(trim($_GET['filter'] ?? 'all'));
 
-$activeCount = 0;
-$scheduledCount = 0;
-foreach ($allRows as $c) {
-    $isActive = !empty($c['isActive']);
-    $isExpired = !empty($c['expiryDate']) && strtotime($c['expiryDate']) < strtotime('today');
-    if ($isActive && !$isExpired) {
-        $activeCount++;
-    } else {
-        $scheduledCount++;
-    }
-}
+$rows = $coupons ?? [];
+$summary = $summary ?? [
+    'total_all'     => count($rows),
+    'active_all'    => 0,
+    'scheduled_all' => 0,
+];
+$filters = $filters ?? [
+    'q'        => '',
+    'filter'   => 'all',
+    'per_page' => 10,
+];
+$pagination = $pagination ?? [
+    'current_page' => 1,
+    'per_page'     => 10,
+    'total_items'  => count($rows),
+    'total_pages'  => 1,
+    'showing_from' => count($rows) > 0 ? 1 : 0,
+    'showing_to'   => count($rows),
+];
 
-$rows = array_filter($allRows, function ($c) use ($filter) {
-    $isActive = !empty($c['isActive']);
-    $isExpired = !empty($c['expiryDate']) && strtotime($c['expiryDate']) < strtotime('today');
-    if ($filter === 'active') {
-        return $isActive && !$isExpired;
+$perPage        = (int)($pagination['per_page'] ?? 10);
+$filter         = strtolower(trim((string)($filters['filter'] ?? 'all')));
+$activeCount    = (int)($summary['active_all'] ?? 0);
+$scheduledCount = (int)($summary['scheduled_all'] ?? 0);
+$totalAll       = (int)($summary['total_all'] ?? count($rows));
+
+$buildPageUrl = static function (int $targetPage, ?string $overrideFilter = null) use ($filters): string {
+    $params = ['page' => 'admin-discounts'];
+    if ($filters['q'] !== '') {
+        $params['q'] = $filters['q'];
     }
-    if ($filter === 'scheduled' || $filter === 'inactive') {
-        return !$isActive || $isExpired;
+    $f = $overrideFilter ?? $filters['filter'];
+    if ($f !== '' && $f !== 'all') {
+        $params['filter'] = $f;
     }
-    return true;
-});
+    $pp = (int)$filters['per_page'];
+    if ($pp !== 10) {
+        $params['per_page'] = $pp;
+    }
+    if ($targetPage > 1) {
+        $params['pg'] = $targetPage;
+    }
+    return BASE_URL . '?' . http_build_query($params);
+};
+
+$hasActiveFilter = ($filters['q'] !== '' || $filter !== 'all');
 ?>
 
 <div class="admin-section-head">
   <div>
     <p class="eyebrow">Marketing</p>
     <h2 class="title-section mt-2 mb-0">Discount & Coupons</h2>
-    <p><span class="num"><?= count($allRows) ?></span> campaigns (<span class="num"><?= $activeCount ?></span> active, <span class="num"><?= $scheduledCount ?></span> scheduled/inactive).</p>
+    <p><span class="num"><?= $totalAll ?></span> campaigns (<span class="num"><?= $activeCount ?></span> active, <span class="num"><?= $scheduledCount ?></span> scheduled/inactive).</p>
   </div>
   <a class="btn-mm btn-mm-amber btn-mm-sm" href="<?= url('admin-add-discount') ?>">
     <i class="fas fa-plus" aria-hidden="true"></i><span>Add discount</span>
   </a>
 </div>
 
-<div class="d-flex gap-2 mb-3">
-  <a href="<?= url('admin-discounts') ?>" class="btn-mm <?= $filter === 'all' ? 'btn-mm-primary' : 'btn-mm-light' ?> btn-mm-sm">
-    All (<?= count($allRows) ?>)
-  </a>
-  <a href="<?= url('admin-discounts') ?>&amp;filter=active" class="btn-mm <?= $filter === 'active' ? 'btn-mm-primary' : 'btn-mm-light' ?> btn-mm-sm">
-    Active (<?= $activeCount ?>)
-  </a>
-  <a href="<?= url('admin-discounts') ?>&amp;filter=scheduled" class="btn-mm <?= ($filter === 'scheduled' || $filter === 'inactive') ? 'btn-mm-primary' : 'btn-mm-light' ?> btn-mm-sm">
-    Scheduled / Inactive (<?= $scheduledCount ?>)
-  </a>
-</div>
+<form method="get" action="<?= BASE_URL ?>" class="mm-filter-bar" id="discountFilterForm">
+  <input type="hidden" name="page" value="admin-discounts">
+  <?php if ($filter !== 'all'): ?>
+    <input type="hidden" name="filter" value="<?= htmlspecialchars($filter) ?>">
+  <?php endif; ?>
+
+  <div class="mm-filter-bar__search">
+    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+    <input type="search"
+           name="q"
+           class="mm-input mm-filter-input"
+           value="<?= htmlspecialchars($filters['q']) ?>"
+           placeholder="Search by coupon code or description..."
+           aria-label="Search coupons">
+  </div>
+
+  <div class="mm-filter-bar__controls">
+    <div class="mm-status-pills" role="group" aria-label="Filter by coupon status">
+      <a href="<?= htmlspecialchars($buildPageUrl(1, 'all')) ?>"
+         class="mm-status-pill <?= $filter === 'all' ? 'is-active' : '' ?>">
+        All <span class="num"><?= $totalAll ?></span>
+      </a>
+      <a href="<?= htmlspecialchars($buildPageUrl(1, 'active')) ?>"
+         class="mm-status-pill <?= $filter === 'active' ? 'is-active' : '' ?>">
+        Active <span class="num"><?= $activeCount ?></span>
+      </a>
+      <a href="<?= htmlspecialchars($buildPageUrl(1, 'scheduled')) ?>"
+         class="mm-status-pill <?= ($filter === 'scheduled' || $filter === 'inactive') ? 'is-active' : '' ?>">
+        Scheduled / Inactive <span class="num"><?= $scheduledCount ?></span>
+      </a>
+    </div>
+
+    <div class="mm-perpage-wrap">
+      <label for="discountPerPageSelect" class="mm-perpage-label">Show</label>
+      <select id="discountPerPageSelect" name="per_page" class="mm-input mm-filter-select mm-filter-select--sm" onchange="this.form.submit()">
+        <?php foreach ([5, 10, 15, 25, 50] as $opt): ?>
+          <option value="<?= $opt ?>" <?= ($perPage === $opt) ? 'selected' : '' ?>><?= $opt ?> / page</option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+
+    <button type="submit" class="btn-mm btn-mm-primary btn-mm-sm">
+      <i class="fa-solid fa-filter" aria-hidden="true"></i><span>Apply</span>
+    </button>
+
+    <?php if ($hasActiveFilter): ?>
+      <a href="<?= url('admin-discounts') . ($perPage !== 10 ? '&amp;per_page=' . $perPage : '') ?>"
+         class="btn-mm btn-mm-light btn-mm-sm" title="Reset filters">
+        <i class="fa-solid fa-rotate-left" aria-hidden="true"></i><span>Reset</span>
+      </a>
+    <?php endif; ?>
+  </div>
+</form>
 
 <div class="mm-table-wrap">
   <div class="mm-table-scroll">
@@ -125,13 +188,24 @@ $rows = array_filter($allRows, function ($c) use ($filter) {
           <tr>
             <td colspan="8" class="mm-table__empty">
               <i class="fas fa-ticket" aria-hidden="true"></i>
-              No <?= $filter !== 'all' ? htmlspecialchars($filter) : '' ?> discounts found. <a href="<?= url('admin-add-discount') ?>">Add a discount</a>.
+              <?php if ($hasActiveFilter): ?>
+                No discounts match your current filter. <a href="<?= url('admin-discounts') ?>">Clear all filters</a>.
+              <?php else: ?>
+                No discounts found. <a href="<?= url('admin-add-discount') ?>">Add a discount</a>.
+              <?php endif; ?>
             </td>
           </tr>
         <?php endif; ?>
       </tbody>
     </table>
   </div>
+
+  <?php Controller::component('admin_pagination', [
+      'pagination'   => $pagination,
+      'buildPageUrl' => $buildPageUrl,
+      'itemLabel'    => 'coupons',
+      'ariaLabel'    => 'Discounts pagination',
+  ]); ?>
 </div>
 
 <p class="mt-3 mb-0" style="font-size:.78rem;color:var(--ink-40)">

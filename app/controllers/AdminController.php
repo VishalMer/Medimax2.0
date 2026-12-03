@@ -157,27 +157,169 @@ class AdminController extends Controller {
         ]);
     }
 
+    /**
+     * Parse common pagination parameters from the current request.
+     *
+     * @return array{current_page: int, per_page: int}
+     */
+    private function parsePaginationParams(int $defaultPerPage = 10): array {
+        $allowedPerPage = [5, 10, 15, 25, 50];
+        $perPage = (int)($_GET['per_page'] ?? $defaultPerPage);
+        if (!in_array($perPage, $allowedPerPage, true)) {
+            $perPage = $defaultPerPage;
+        }
+        $currentPage = max(1, (int)($_GET['pg'] ?? 1));
+        return [
+            'current_page' => $currentPage,
+            'per_page'     => $perPage,
+        ];
+    }
+
+    /**
+     * Compute clamped pagination metadata and SQL offset.
+     */
+    private function buildPaginationMeta(int $currentPage, int $perPage, int $totalItems): array {
+        $totalPages = max(1, (int)ceil($totalItems / $perPage));
+        $clampedPage = min(max(1, $currentPage), $totalPages);
+        $offset = ($clampedPage - 1) * $perPage;
+        $showingFrom = $totalItems > 0 ? $offset + 1 : 0;
+        $showingTo   = $totalItems > 0 ? min($totalItems, $clampedPage * $perPage) : 0;
+
+        return [
+            'current_page' => $clampedPage,
+            'per_page'     => $perPage,
+            'total_items'  => $totalItems,
+            'total_pages'  => $totalPages,
+            'showing_from' => $showingFrom,
+            'showing_to'   => $showingTo,
+            'offset'       => $offset,
+        ];
+    }
+
+    /**
+     * Bind associative named parameters with explicit PDO types.
+     */
+    private function bindQueryParams(PDOStatement $stmt, array $params): void {
+        foreach ($params as $key => $val) {
+            $stmt->bindValue($key, $val, is_int($val) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+    }
+
     public function productList() {
         $pdo = Database::getConnection();
         $products = [];
+        $categories = [];
+
+        $pgParams = $this->parsePaginationParams(10);
+        $perPage  = $pgParams['per_page'];
+        $reqPage  = $pgParams['current_page'];
+
+        $search       = trim((string)($_GET['q'] ?? ''));
+        $catFilter    = trim((string)($_GET['cat'] ?? 'all'));
+        $statusFilter = strtolower(trim((string)($_GET['status'] ?? 'all')));
+        if (!in_array($statusFilter, ['all', 'active', 'inactive'], true)) {
+            $statusFilter = 'all';
+        }
+
+        $summary = [
+            'total_all'       => 0,
+            'active_all'      => 0,
+            'inactive_all'    => 0,
+            'catalogue_value' => 0.0,
+        ];
+        $pagination = $this->buildPaginationMeta($reqPage, $perPage, 0);
+
         if ($pdo) {
             try {
-                $stmt = $pdo->query("
+                // Global catalogue summary (across all products, independent of current page)
+                $sumRow = $pdo->query("
+                    SELECT 
+                        COUNT(*) AS total_all,
+                        COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) AS active_all,
+                        COALESCE(SUM(CASE WHEN is_active = 0 THEN 1 ELSE 0 END), 0) AS inactive_all,
+                        COALESCE(SUM(price), 0) AS catalogue_value
+                    FROM products
+                ")->fetch();
+
+                if ($sumRow) {
+                    $summary = [
+                        'total_all'       => (int)$sumRow['total_all'],
+                        'active_all'      => (int)$sumRow['active_all'],
+                        'inactive_all'    => (int)$sumRow['inactive_all'],
+                        'catalogue_value' => (float)$sumRow['catalogue_value'],
+                    ];
+                }
+
+                $categories = $pdo->query("SELECT id, name FROM categories ORDER BY name ASC")->fetchAll();
+
+                $where = [];
+                $params = [];
+
+                if ($search !== '') {
+                    $like = '%' . $search . '%';
+                    $where[] = "(p.name LIKE :q1 OR p.sku LIKE :q2 OR c.name LIKE :q3)";
+                    $params[':q1'] = $like;
+                    $params[':q2'] = $like;
+                    $params[':q3'] = $like;
+                }
+
+                if ($catFilter !== '' && $catFilter !== 'all' && ctype_digit($catFilter)) {
+                    $where[] = "p.category_id = :cat_id";
+                    $params[':cat_id'] = (int)$catFilter;
+                }
+
+                if ($statusFilter === 'active') {
+                    $where[] = "p.is_active = 1";
+                } elseif ($statusFilter === 'inactive') {
+                    $where[] = "p.is_active = 0";
+                }
+
+                $whereSql = !empty($where) ? ('WHERE ' . implode(' AND ', $where)) : '';
+
+                $countStmt = $pdo->prepare("
+                    SELECT COUNT(*) 
+                    FROM products p 
+                    LEFT JOIN categories c ON p.category_id = c.id 
+                    {$whereSql}
+                ");
+                $this->bindQueryParams($countStmt, $params);
+                $countStmt->execute();
+                $filteredTotal = (int)$countStmt->fetchColumn();
+
+                $pagination = $this->buildPaginationMeta($reqPage, $perPage, $filteredTotal);
+
+                $stmt = $pdo->prepare("
                     SELECT p.id, p.category_id, p.sku, p.name, p.slug, p.price, p.original_price, 
                            p.stock_quantity, p.image, p.is_active, c.name AS category 
                     FROM products p 
                     LEFT JOIN categories c ON p.category_id = c.id 
+                    {$whereSql}
                     ORDER BY p.id ASC
+                    LIMIT :limit OFFSET :offset
                 ");
+                $this->bindQueryParams($stmt, $params);
+                $stmt->bindValue(':limit', $pagination['per_page'], PDO::PARAM_INT);
+                $stmt->bindValue(':offset', $pagination['offset'], PDO::PARAM_INT);
+                $stmt->execute();
                 $products = $stmt->fetchAll();
             } catch (PDOException $e) {
                 error_log("Product list query error: " . $e->getMessage());
             }
         }
+
         $this->view('pages/admin/product_list', [
-            'products' => $products,
-            'adminUser' => $this->adminUser,
-            'pageTitle' => 'Manage Products'
+            'products'   => $products,
+            'categories' => $categories,
+            'summary'    => $summary,
+            'filters'    => [
+                'q'        => $search,
+                'cat'      => $catFilter,
+                'status'   => $statusFilter,
+                'per_page' => $perPage,
+            ],
+            'pagination' => $pagination,
+            'adminUser'  => $this->adminUser,
+            'pageTitle'  => 'Manage Products'
         ]);
     }
 
@@ -446,18 +588,115 @@ class AdminController extends Controller {
     public function users() {
         $pdo = Database::getConnection();
         $users = [];
+
+        $pgParams = $this->parsePaginationParams(10);
+        $perPage  = $pgParams['per_page'];
+        $reqPage  = $pgParams['current_page'];
+
+        $search       = trim((string)($_GET['q'] ?? ''));
+        $roleFilter   = strtolower(trim((string)($_GET['role'] ?? 'all')));
+        if (!in_array($roleFilter, ['all', 'customer', 'admin', 'owner'], true)) {
+            $roleFilter = 'all';
+        }
+        $statusFilter = strtolower(trim((string)($_GET['status'] ?? 'all')));
+        if (!in_array($statusFilter, ['all', 'active', 'inactive'], true)) {
+            $statusFilter = 'all';
+        }
+
+        $summary = [
+            'total_all'    => 0,
+            'active_all'   => 0,
+            'inactive_all' => 0,
+            'by_role'      => [],
+        ];
+        $pagination = $this->buildPaginationMeta($reqPage, $perPage, 0);
+
         if ($pdo) {
             try {
-                $stmt = $pdo->query("SELECT id, username, name, email, role, image, status, is_active FROM users ORDER BY id ASC");
+                // Global user summary across all accounts
+                $sumRow = $pdo->query("
+                    SELECT
+                        COUNT(*) AS total_all,
+                        COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) AS active_all,
+                        COALESCE(SUM(CASE WHEN is_active = 0 THEN 1 ELSE 0 END), 0) AS inactive_all
+                    FROM users
+                ")->fetch();
+
+                $roleRows = $pdo->query("SELECT role, COUNT(*) AS cnt FROM users GROUP BY role ORDER BY cnt DESC")->fetchAll();
+                $byRole = [];
+                foreach ($roleRows as $rr) {
+                    $byRole[$rr['role']] = (int)$rr['cnt'];
+                }
+
+                if ($sumRow) {
+                    $summary = [
+                        'total_all'    => (int)$sumRow['total_all'],
+                        'active_all'   => (int)$sumRow['active_all'],
+                        'inactive_all' => (int)$sumRow['inactive_all'],
+                        'by_role'      => $byRole,
+                    ];
+                }
+
+                $where = [];
+                $params = [];
+
+                if ($search !== '') {
+                    $like = '%' . $search . '%';
+                    $where[] = "(name LIKE :q1 OR username LIKE :q2 OR email LIKE :q3)";
+                    $params[':q1'] = $like;
+                    $params[':q2'] = $like;
+                    $params[':q3'] = $like;
+                }
+
+                if ($roleFilter !== 'all') {
+                    $where[] = "role = :role";
+                    $params[':role'] = $roleFilter;
+                }
+
+                if ($statusFilter === 'active') {
+                    $where[] = "is_active = 1";
+                } elseif ($statusFilter === 'inactive') {
+                    $where[] = "is_active = 0";
+                }
+
+                $whereSql = !empty($where) ? ('WHERE ' . implode(' AND ', $where)) : '';
+
+                $countStmt = $pdo->prepare("SELECT COUNT(*) FROM users {$whereSql}");
+                $this->bindQueryParams($countStmt, $params);
+                $countStmt->execute();
+                $filteredTotal = (int)$countStmt->fetchColumn();
+
+                $pagination = $this->buildPaginationMeta($reqPage, $perPage, $filteredTotal);
+
+                $stmt = $pdo->prepare("
+                    SELECT id, username, name, email, role, image, status, is_active 
+                    FROM users 
+                    {$whereSql}
+                    ORDER BY id ASC
+                    LIMIT :limit OFFSET :offset
+                ");
+                $this->bindQueryParams($stmt, $params);
+                $stmt->bindValue(':limit', $pagination['per_page'], PDO::PARAM_INT);
+                $stmt->bindValue(':offset', $pagination['offset'], PDO::PARAM_INT);
+                $stmt->execute();
                 $users = $stmt->fetchAll();
             } catch (PDOException $e) {
                 error_log("Users query error: " . $e->getMessage());
             }
         }
+
         $this->view('pages/admin/users', [
-            'users' => $users,
-            'adminUser' => $this->adminUser,
-            'pageTitle' => 'Manage Users'
+            'users'      => $users,
+            'summary'    => $summary,
+            'filters'    => [
+                'q'        => $search,
+                'role'     => $roleFilter,
+                'status'   => $statusFilter,
+                'per_page' => $perPage,
+            ],
+            'pagination' => $pagination,
+            'adminUser'  => $this->adminUser,
+            'pageTitle'  => 'Manage Users'
         ]);
     }
 
@@ -656,9 +895,88 @@ class AdminController extends Controller {
     public function allOrders() {
         $pdo = Database::getConnection();
         $orders = [];
+
+        $pgParams = $this->parsePaginationParams(10);
+        $perPage  = $pgParams['per_page'];
+        $reqPage  = $pgParams['current_page'];
+
+        $search         = trim((string)($_GET['q'] ?? ''));
+        $paymentFilter  = trim((string)($_GET['payment'] ?? 'all'));
+        if (!in_array($paymentFilter, ['all', 'Pending', 'Completed', 'Failed', 'Refunded'], true)) {
+            $paymentFilter = 'all';
+        }
+        $deliveryFilter = trim((string)($_GET['delivery'] ?? 'all'));
+        if (!in_array($deliveryFilter, ['all', 'Processing', 'Shipped', 'Delivered', 'Cancelled'], true)) {
+            $deliveryFilter = 'all';
+        }
+
+        $summary = [
+            'total_all'         => 0,
+            'awaiting_payment'  => 0,
+            'awaiting_delivery' => 0,
+            'total_revenue'     => 0.0,
+        ];
+        $pagination = $this->buildPaginationMeta($reqPage, $perPage, 0);
+
         if ($pdo) {
             try {
-                $stmt = $pdo->query("
+                // Global order summary across all orders
+                $sumRow = $pdo->query("
+                    SELECT
+                        COUNT(*) AS total_all,
+                        COALESCE(SUM(CASE WHEN payment_status != 'Completed' THEN 1 ELSE 0 END), 0) AS awaiting_payment,
+                        COALESCE(SUM(CASE WHEN delivery_status != 'Delivered' THEN 1 ELSE 0 END), 0) AS awaiting_delivery,
+                        COALESCE(SUM(total_amount * GREATEST(1, COALESCE((SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = orders.id), 1))), 0) AS total_revenue
+                    FROM orders
+                ")->fetch();
+
+                if ($sumRow) {
+                    $summary = [
+                        'total_all'         => (int)$sumRow['total_all'],
+                        'awaiting_payment'  => (int)$sumRow['awaiting_payment'],
+                        'awaiting_delivery' => (int)$sumRow['awaiting_delivery'],
+                        'total_revenue'     => (float)$sumRow['total_revenue'],
+                    ];
+                }
+
+                $where = [];
+                $params = [];
+
+                if ($search !== '') {
+                    $like = '%' . $search . '%';
+                    $where[] = "(o.order_number LIKE :q1 OR o.shipping_name LIKE :q2 OR u.name LIKE :q3 OR u.email LIKE :q4 OR EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.product_name LIKE :q5))";
+                    $params[':q1'] = $like;
+                    $params[':q2'] = $like;
+                    $params[':q3'] = $like;
+                    $params[':q4'] = $like;
+                    $params[':q5'] = $like;
+                }
+
+                if ($paymentFilter !== 'all') {
+                    $where[] = "o.payment_status = :payment_status";
+                    $params[':payment_status'] = $paymentFilter;
+                }
+
+                if ($deliveryFilter !== 'all') {
+                    $where[] = "o.delivery_status = :delivery_status";
+                    $params[':delivery_status'] = $deliveryFilter;
+                }
+
+                $whereSql = !empty($where) ? ('WHERE ' . implode(' AND ', $where)) : '';
+
+                $countStmt = $pdo->prepare("
+                    SELECT COUNT(*)
+                    FROM orders o
+                    LEFT JOIN users u ON o.user_id = u.id
+                    {$whereSql}
+                ");
+                $this->bindQueryParams($countStmt, $params);
+                $countStmt->execute();
+                $filteredTotal = (int)$countStmt->fetchColumn();
+
+                $pagination = $this->buildPaginationMeta($reqPage, $perPage, $filteredTotal);
+
+                $stmt = $pdo->prepare("
                     SELECT o.*, 
                            u.name AS customer_name, 
                            u.email AS customer_email,
@@ -669,8 +987,14 @@ class AdminController extends Controller {
                     FROM orders o
                     LEFT JOIN users u ON o.user_id = u.id
                     LEFT JOIN coupons c ON o.coupon_id = c.id
+                    {$whereSql}
                     ORDER BY o.id DESC
+                    LIMIT :limit OFFSET :offset
                 ");
+                $this->bindQueryParams($stmt, $params);
+                $stmt->bindValue(':limit', $pagination['per_page'], PDO::PARAM_INT);
+                $stmt->bindValue(':offset', $pagination['offset'], PDO::PARAM_INT);
+                $stmt->execute();
                 $raw = $stmt->fetchAll();
 
                 foreach ($raw as $ro) {
@@ -699,9 +1023,17 @@ class AdminController extends Controller {
         }
 
         $this->view('pages/admin/all_orders', [
-            'orders'    => $orders,
-            'adminUser' => $this->adminUser,
-            'pageTitle' => 'Manage Orders'
+            'orders'     => $orders,
+            'summary'    => $summary,
+            'filters'    => [
+                'q'        => $search,
+                'payment'  => $paymentFilter,
+                'delivery' => $deliveryFilter,
+                'per_page' => $perPage,
+            ],
+            'pagination' => $pagination,
+            'adminUser'  => $this->adminUser,
+            'pageTitle'  => 'Manage Orders'
         ]);
     }
 
@@ -930,33 +1262,113 @@ class AdminController extends Controller {
     public function discounts() {
         $pdo = Database::getConnection();
         $coupons = [];
+
+        $pgParams = $this->parsePaginationParams(10);
+        $perPage  = $pgParams['per_page'];
+        $reqPage  = $pgParams['current_page'];
+
+        $search = trim((string)($_GET['q'] ?? ''));
+        $filter = strtolower(trim((string)($_GET['filter'] ?? 'all')));
+        if (!in_array($filter, ['all', 'active', 'scheduled', 'inactive'], true)) {
+            $filter = 'all';
+        }
+
+        $summary = [
+            'total_all'     => 0,
+            'active_all'    => 0,
+            'scheduled_all' => 0,
+        ];
+        $pagination = $this->buildPaginationMeta($reqPage, $perPage, 0);
+
         if ($pdo) {
             try {
-                $stmt = $pdo->query("
+                // Global coupon summary across all campaigns
+                $sumRow = $pdo->query("
+                    SELECT
+                        COUNT(*) AS total_all,
+                        COALESCE(SUM(CASE WHEN is_active = 1 AND (expiry_date IS NULL OR expiry_date >= CURDATE()) THEN 1 ELSE 0 END), 0) AS active_all,
+                        COALESCE(SUM(CASE WHEN is_active = 0 OR (expiry_date IS NOT NULL AND expiry_date < CURDATE()) THEN 1 ELSE 0 END), 0) AS scheduled_all
+                    FROM coupons
+                ")->fetch();
+
+                if ($sumRow) {
+                    $summary = [
+                        'total_all'     => (int)$sumRow['total_all'],
+                        'active_all'    => (int)$sumRow['active_all'],
+                        'scheduled_all' => (int)$sumRow['scheduled_all'],
+                    ];
+                }
+
+                $where = [];
+                $params = [];
+
+                if ($search !== '') {
+                    $like = '%' . $search . '%';
+                    $where[] = "(code LIKE :q1 OR title LIKE :q2 OR description LIKE :q3)";
+                    $params[':q1'] = $like;
+                    $params[':q2'] = $like;
+                    $params[':q3'] = $like;
+                }
+
+                if ($filter === 'active') {
+                    $where[] = "(is_active = 1 AND (expiry_date IS NULL OR expiry_date >= CURDATE()))";
+                } elseif ($filter === 'scheduled' || $filter === 'inactive') {
+                    $where[] = "(is_active = 0 OR (expiry_date IS NOT NULL AND expiry_date < CURDATE()))";
+                }
+
+                $whereSql = !empty($where) ? ('WHERE ' . implode(' AND ', $where)) : '';
+
+                $countStmt = $pdo->prepare("SELECT COUNT(*) FROM coupons {$whereSql}");
+                $this->bindQueryParams($countStmt, $params);
+                $countStmt->execute();
+                $filteredTotal = (int)$countStmt->fetchColumn();
+
+                $pagination = $this->buildPaginationMeta($reqPage, $perPage, $filteredTotal);
+
+                $stmt = $pdo->prepare("
                     SELECT id, code, title, description, discount_type as discountType, discount_value as discountValue, 
                            minimum_order_value as minimumOrderValue, maximum_discount as maximumDiscount, 
                            expiry_date as expiryDate, is_active as isActive, used_count as usedCount,
                            usage_limit as usageLimit
-                    FROM coupons ORDER BY id ASC
+                    FROM coupons
+                    {$whereSql}
+                    ORDER BY id ASC
+                    LIMIT :limit OFFSET :offset
                 ");
+                $this->bindQueryParams($stmt, $params);
+                $stmt->bindValue(':limit', $pagination['per_page'], PDO::PARAM_INT);
+                $stmt->bindValue(':offset', $pagination['offset'], PDO::PARAM_INT);
+                $stmt->execute();
                 $coupons = $stmt->fetchAll();
             } catch (PDOException $e) {
                 error_log("Discounts query error: " . $e->getMessage());
             }
         }
-        if (empty($coupons)) {
-            $coupons = [
+
+        if ($summary['total_all'] === 0 && empty($coupons) && $search === '' && $filter === 'all') {
+            $fallback = [
                 ['id' => 1, 'code' => 'MEDI10', 'title' => '10% OFF', 'description' => 'Get 10% off on your order', 'discountType' => 'percentage', 'discountValue' => 10, 'minimumOrderValue' => 499, 'maximumDiscount' => 100, 'applicableCategory' => 'All', 'expiryDate' => '2028-12-31', 'usageLimit' => 100, 'usedCount' => 0, 'isActive' => 1],
                 ['id' => 2, 'code' => 'MEDI20', 'title' => '20% OFF', 'description' => 'Get 20% off on your order', 'discountType' => 'percentage', 'discountValue' => 20, 'minimumOrderValue' => 999, 'maximumDiscount' => 300, 'applicableCategory' => 'All', 'expiryDate' => '2028-12-31', 'usageLimit' => 50, 'usedCount' => 0, 'isActive' => 1],
                 ['id' => 3, 'code' => 'SAVE50', 'title' => '₹50 OFF', 'description' => 'Flat ₹50 off', 'discountType' => 'fixed', 'discountValue' => 50, 'minimumOrderValue' => 499, 'maximumDiscount' => null, 'applicableCategory' => 'All', 'expiryDate' => '2028-12-31', 'usageLimit' => 200, 'usedCount' => 0, 'isActive' => 1],
                 ['id' => 4, 'code' => 'HEALTH15', 'title' => '15% OFF', 'description' => '15% off on healthcare', 'discountType' => 'percentage', 'discountValue' => 15, 'minimumOrderValue' => 799, 'maximumDiscount' => 200, 'applicableCategory' => 'First Aid', 'expiryDate' => '2028-12-31', 'usageLimit' => 100, 'usedCount' => 0, 'isActive' => 1],
                 ['id' => 5, 'code' => 'WELCOME100', 'title' => '₹100 OFF', 'description' => 'Welcome discount', 'discountType' => 'fixed', 'discountValue' => 100, 'minimumOrderValue' => 999, 'maximumDiscount' => null, 'applicableCategory' => 'All', 'expiryDate' => '2028-12-31', 'usageLimit' => 10, 'usedCount' => 0, 'isActive' => 1],
             ];
+            $summary = ['total_all' => count($fallback), 'active_all' => count($fallback), 'scheduled_all' => 0];
+            $pagination = $this->buildPaginationMeta($reqPage, $perPage, count($fallback));
+            $coupons = array_slice($fallback, $pagination['offset'], $pagination['per_page']);
         }
+
         $this->view('pages/admin/discounts', [
-            'coupons' => $coupons,
-            'adminUser' => $this->adminUser,
-            'pageTitle' => 'Manage Discounts'
+            'coupons'    => $coupons,
+            'summary'    => $summary,
+            'filters'    => [
+                'q'        => $search,
+                'filter'   => $filter,
+                'per_page' => $perPage,
+            ],
+            'pagination' => $pagination,
+            'adminUser'  => $this->adminUser,
+            'pageTitle'  => 'Manage Discounts'
         ]);
     }
 

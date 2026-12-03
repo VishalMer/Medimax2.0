@@ -39,7 +39,7 @@
           <img src="<?= profileImage($adminUser['image']) ?>" alt="Your profile picture"
                style="width:132px;height:132px;object-fit:cover;border-radius:50%;border:3px solid var(--paper);box-shadow:var(--sh-2)">
 
-          <div class="w-100 mt-4 text-start">
+          <div class="w-100 mt-4 text-start mm-field mb-0">
             <label class="mm-label" for="image">Change picture</label>
             <input class="mm-input" type="file" id="image" name="image" accept="image/*" data-validation="file filesize" data-filesize="2048" data-filetypes="jpg,jpeg,png,webp">
             <p class="mb-0 mt-2" style="font-size:.74rem;color:var(--ink-40)">Square image, at least 200&times;200.</p>
