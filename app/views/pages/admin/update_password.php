@@ -8,10 +8,10 @@
   </div>
 
   <?php if (!empty($errorMessage)): ?>
-    <div class="alert alert-danger d-flex align-items-center gap-2 py-2 px-3 mb-4 rounded-3 shadow-sm" role="alert">
-      <i class="fas fa-circle-exclamation flex-shrink-0 text-danger"></i>
-      <div><?= $errorMessage ?></div>
-    </div>
+    <div class="mm-auto-toast"
+         data-msg="<?= htmlspecialchars($errorMessage, ENT_QUOTES, 'UTF-8') ?>"
+         data-icon="fa-circle-exclamation"
+         style="display:none;"></div>
   <?php endif; ?>
 
 

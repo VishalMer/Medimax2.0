@@ -924,9 +924,9 @@ class AdminController extends Controller {
                 $sumRow = $pdo->query("
                     SELECT
                         COUNT(*) AS total_all,
-                        COALESCE(SUM(CASE WHEN payment_status != 'Completed' THEN 1 ELSE 0 END), 0) AS awaiting_payment,
-                        COALESCE(SUM(CASE WHEN delivery_status != 'Delivered' THEN 1 ELSE 0 END), 0) AS awaiting_delivery,
-                        COALESCE(SUM(total_amount * GREATEST(1, COALESCE((SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = orders.id), 1))), 0) AS total_revenue
+                        COALESCE(SUM(CASE WHEN payment_status != 'Completed' AND delivery_status != 'Cancelled' THEN 1 ELSE 0 END), 0) AS awaiting_payment,
+                        COALESCE(SUM(CASE WHEN delivery_status NOT IN ('Delivered', 'Cancelled') THEN 1 ELSE 0 END), 0) AS awaiting_delivery,
+                        COALESCE(SUM(CASE WHEN delivery_status != 'Cancelled' THEN total_amount ELSE 0 END), 0) AS total_revenue
                     FROM orders
                 ")->fetch();
 
@@ -979,9 +979,12 @@ class AdminController extends Controller {
                 $stmt = $pdo->prepare("
                     SELECT o.*, 
                            u.name AS customer_name, 
+                           u.username AS customer_username,
                            u.email AS customer_email,
+                           u.image AS customer_image,
                            c.code AS coupon_code,
                            (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = o.id) AS item_count,
+                           (SELECT COALESCE(SUM(oi.quantity), 0) FROM order_items oi WHERE oi.order_id = o.id) AS units_count,
                            (SELECT product_name FROM order_items oi WHERE oi.order_id = o.id ORDER BY id ASC LIMIT 1) AS primary_product_name,
                            (SELECT product_image FROM order_items oi WHERE oi.order_id = o.id ORDER BY id ASC LIMIT 1) AS primary_product_image
                     FROM orders o
@@ -997,24 +1000,57 @@ class AdminController extends Controller {
                 $stmt->execute();
                 $raw = $stmt->fetchAll();
 
+                // Batch-load all item previews for the visible page of orders
+                $itemsByOrder = [];
+                if (!empty($raw)) {
+                    $orderIds = array_map(static fn($r) => (int)$r['id'], $raw);
+                    $ph = implode(',', array_fill(0, count($orderIds), '?'));
+                    $oiStmt = $pdo->prepare("
+                        SELECT order_id, product_name, product_image, quantity
+                        FROM order_items
+                        WHERE order_id IN ({$ph})
+                        ORDER BY id ASC
+                    ");
+                    $oiStmt->execute($orderIds);
+                    foreach ($oiStmt->fetchAll() as $oi) {
+                        $itemsByOrder[(int)$oi['order_id']][] = [
+                            'name'     => $oi['product_name'],
+                            'image'    => $oi['product_image'] ?: 'placeholder.png',
+                            'quantity' => (int)$oi['quantity'],
+                        ];
+                    }
+                }
+
                 foreach ($raw as $ro) {
+                    $oid = (int)$ro['id'];
+                    $custName = $ro['customer_name'] ?: (!empty($ro['customer_username']) ? '@' . $ro['customer_username'] : $ro['shipping_name']);
                     $orders[] = [
-                        'id'             => (int)$ro['id'],
-                        'order_number'   => $ro['order_number'],
-                        'user_id'        => (int)$ro['user_id'],
-                        'name'           => $ro['primary_product_name'] ?: 'Order #' . $ro['order_number'],
-                        'price'          => (float)$ro['total_amount'],
-                        'total_amount'   => (float)$ro['total_amount'],
-                        'quantity'       => max(1, (int)$ro['item_count']),
-                        'image'          => $ro['primary_product_image'] ?: 'placeholder.png',
-                        'payment'        => $ro['payment_status'],
-                        'payment_status' => $ro['payment_status'],
-                        'payment_method' => $ro['payment_method'],
-                        'delivery'       => $ro['delivery_status'],
-                        'delivery_status'=> $ro['delivery_status'],
-                        'placed_on'      => $ro['placed_at'],
-                        'placed_at'      => $ro['placed_at'],
-                        'customer'       => $ro['customer_name'] ?: $ro['shipping_name']
+                        'id'                => $oid,
+                        'order_number'      => $ro['order_number'],
+                        'user_id'           => (int)$ro['user_id'],
+                        'name'              => $ro['primary_product_name'] ?: 'Order #' . $ro['order_number'],
+                        'price'             => (float)$ro['total_amount'],
+                        'subtotal'          => (float)($ro['subtotal'] ?? $ro['total_amount']),
+                        'discount_amount'   => (float)($ro['discount_amount'] ?? 0),
+                        'delivery_fee'      => (float)($ro['delivery_fee'] ?? 0),
+                        'total_amount'      => (float)$ro['total_amount'],
+                        'coupon_code'       => $ro['coupon_code'] ?? '',
+                        'prescription_file' => $ro['prescription_file'] ?? '',
+                        'item_count'        => max(1, (int)$ro['item_count']),
+                        'quantity'          => max(1, (int)$ro['units_count']),
+                        'image'             => $ro['primary_product_image'] ?: 'placeholder.png',
+                        'items'             => $itemsByOrder[$oid] ?? [],
+                        'payment'           => $ro['payment_status'],
+                        'payment_status'    => $ro['payment_status'],
+                        'payment_method'    => $ro['payment_method'],
+                        'delivery'          => $ro['delivery_status'],
+                        'delivery_status'   => $ro['delivery_status'],
+                        'placed_on'         => $ro['placed_at'],
+                        'placed_at'         => $ro['placed_at'],
+                        'customer'          => $custName,
+                        'customer_email'    => $ro['customer_email'] ?: $ro['shipping_email'],
+                        'customer_image'    => $ro['customer_image'] ?? 'default_pfp.jpg',
+                        'shipping_city'     => $ro['shipping_city'] ?? '',
                     ];
                 }
             } catch (PDOException $e) {
@@ -1037,30 +1073,135 @@ class AdminController extends Controller {
         ]);
     }
 
+    public function orderDetail() {
+        $orderId = (int)($_GET['id'] ?? 0);
+        if ($orderId <= 0) {
+            $_SESSION['flash_error'] = 'Invalid order ID requested.';
+            header('Location: ' . url('admin-orders'));
+            exit;
+        }
+
+        $pdo = Database::getConnection();
+        $order = null;
+        $items = [];
+        $payments = [];
+
+        if ($pdo) {
+            try {
+                $stmt = $pdo->prepare("
+                    SELECT o.*,
+                           u.username AS customer_username,
+                           u.name     AS customer_name,
+                           u.email    AS customer_email,
+                           u.phone    AS customer_phone,
+                           u.image    AS customer_image,
+                           u.role     AS customer_role,
+                           c.code     AS coupon_code,
+                           c.title    AS coupon_title,
+                           c.discount_type  AS coupon_discount_type,
+                           c.discount_value AS coupon_discount_value
+                    FROM orders o
+                    LEFT JOIN users u ON o.user_id = u.id
+                    LEFT JOIN coupons c ON o.coupon_id = c.id
+                    WHERE o.id = :id
+                    LIMIT 1
+                ");
+                $stmt->execute([':id' => $orderId]);
+                $order = $stmt->fetch();
+
+                if ($order) {
+                    $itemStmt = $pdo->prepare("
+                        SELECT oi.*,
+                               p.slug,
+                               p.requires_prescription,
+                               p.stock_quantity AS current_stock,
+                               cat.name AS category_name
+                        FROM order_items oi
+                        LEFT JOIN products p ON oi.product_id = p.id
+                        LEFT JOIN categories cat ON p.category_id = cat.id
+                        WHERE oi.order_id = :oid
+                        ORDER BY oi.id ASC
+                    ");
+                    $itemStmt->execute([':oid' => $orderId]);
+                    $items = $itemStmt->fetchAll() ?: [];
+
+                    $payStmt = $pdo->prepare("
+                        SELECT * FROM payments
+                        WHERE order_id = :oid
+                        ORDER BY id DESC
+                    ");
+                    $payStmt->execute([':oid' => $orderId]);
+                    $payments = $payStmt->fetchAll() ?: [];
+                }
+            } catch (PDOException $e) {
+                error_log("AdminController orderDetail DB error: " . $e->getMessage());
+            }
+        }
+
+        if (!$order) {
+            $_SESSION['flash_error'] = 'Order not found.';
+            header('Location: ' . url('admin-orders'));
+            exit;
+        }
+
+        $orderRef = !empty($order['order_number'])
+            ? $order['order_number']
+            : ('MX-' . str_pad((string)$order['id'], 4, '0', STR_PAD_LEFT));
+
+        $this->view('pages/admin/order_detail', [
+            'order'     => $order,
+            'items'     => $items,
+            'payments'  => $payments,
+            'adminUser' => $this->adminUser,
+            'pageTitle' => 'Order #' . $orderRef
+        ]);
+    }
+
     public function updateOrderStatus() {
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
         }
-        $orderId = (int)($_REQUEST['order_id'] ?? $_REQUEST['id'] ?? 0);
-        $action  = $_REQUEST['action'] ?? ''; // mark_payment, mark_delivery, remove_order
-        $isAjax  = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') || isset($_GET['ajax']);
+        $orderId  = (int)($_REQUEST['order_id'] ?? $_REQUEST['id'] ?? 0);
+        $action   = $_REQUEST['action'] ?? ''; // mark_payment, mark_shipped, mark_delivery, mark_refunded, remove_order
+        $returnTo = trim((string)($_REQUEST['return_to'] ?? ''));
+        $isAjax   = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') || isset($_GET['ajax']);
+
+        $redirectUrl = ($returnTo === 'detail' && $orderId > 0)
+            ? (url('admin-order-detail') . '&id=' . $orderId)
+            : url('admin-orders');
 
         $pdo = Database::getConnection();
         if ($pdo && $orderId > 0) {
             try {
-                $msg = 'Order updated successfully.';
+                $numStmt = $pdo->prepare("SELECT order_number FROM orders WHERE id = :id LIMIT 1");
+                $numStmt->execute([':id' => $orderId]);
+                $orderNum = $numStmt->fetchColumn() ?: ('MX-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT));
+
+                $msg = "Order #{$orderNum} updated successfully.";
                 if ($action === 'mark_payment' || $action === 'payment') {
                     $upd = $pdo->prepare("UPDATE orders SET payment_status = 'Completed' WHERE id = :id");
                     $upd->execute([':id' => $orderId]);
-                    $msg = "Order #MX-" . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT) . " marked as Paid.";
+                    $payUpd = $pdo->prepare("UPDATE payments SET status = 'Completed' WHERE order_id = :id");
+                    $payUpd->execute([':id' => $orderId]);
+                    $msg = "Order #{$orderNum} marked as Paid.";
+                } elseif ($action === 'mark_shipped' || $action === 'shipped') {
+                    $upd = $pdo->prepare("UPDATE orders SET delivery_status = 'Shipped' WHERE id = :id");
+                    $upd->execute([':id' => $orderId]);
+                    $msg = "Order #{$orderNum} marked as Shipped.";
                 } elseif ($action === 'mark_delivery' || $action === 'delivery') {
                     $upd = $pdo->prepare("UPDATE orders SET delivery_status = 'Delivered' WHERE id = :id");
                     $upd->execute([':id' => $orderId]);
-                    $msg = "Order #MX-" . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT) . " marked as Delivered.";
+                    $msg = "Order #{$orderNum} marked as Delivered.";
+                } elseif ($action === 'mark_refunded' || $action === 'refund') {
+                    $upd = $pdo->prepare("UPDATE orders SET payment_status = 'Refunded' WHERE id = :id");
+                    $upd->execute([':id' => $orderId]);
+                    $payUpd = $pdo->prepare("UPDATE payments SET status = 'Refunded' WHERE order_id = :id");
+                    $payUpd->execute([':id' => $orderId]);
+                    $msg = "Order #{$orderNum} marked as Refunded.";
                 } elseif ($action === 'remove_order' || $action === 'remove' || $action === 'cancel') {
                     $upd = $pdo->prepare("UPDATE orders SET delivery_status = 'Cancelled' WHERE id = :id");
                     $upd->execute([':id' => $orderId]);
-                    $msg = "Order #MX-" . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT) . " has been cancelled.";
+                    $msg = "Order #{$orderNum} has been cancelled.";
                 }
 
                 if ($isAjax) {
@@ -1079,7 +1220,7 @@ class AdminController extends Controller {
                 $_SESSION['flash_error'] = 'Database error: ' . $e->getMessage();
             }
         }
-        header('Location: ' . url('admin-orders'));
+        header('Location: ' . $redirectUrl);
         exit;
     }
 

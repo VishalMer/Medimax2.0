@@ -71,6 +71,7 @@ $router->register('admin-add-user-submit', 'AdminController', 'addUser');
 $router->register('admin-edit-user', 'AdminController', 'editUser');
 $router->register('admin-edit-user-submit', 'AdminController', 'editUser');
 $router->register('admin-orders', 'AdminController', 'allOrders');
+$router->register('admin-order-detail', 'AdminController', 'orderDetail');
 $router->register('admin-update-order-status', 'AdminController', 'updateOrderStatus');
 $router->register('admin-update-profile', 'AdminController', 'updateProfile');
 $router->register('admin-update-profile-submit', 'AdminController', 'updateProfile');

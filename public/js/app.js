@@ -982,7 +982,8 @@
       }, 230);
     }
 
-    var timer = setTimeout(dismiss, 3200);
+    var toastDuration = iconClass.indexOf('is-danger') !== -1 ? 5000 : 3200;
+    var timer = setTimeout(dismiss, toastDuration);
 
     var closeBtn = toastEl.querySelector('.toast-msg__close');
     if (closeBtn) {
@@ -997,18 +998,19 @@
     });
   };
 
-  // Auto-detect and trigger session toast if element #mmSessionToast exists
+  // Auto-detect and trigger session / validation toast if #mmSessionToast or .mm-auto-toast exists
   function checkSessionToast() {
-    var sessionToastEl = document.getElementById('mmSessionToast');
-    if (sessionToastEl && window.MediMax && window.MediMax.toast) {
-      var sMsg = sessionToastEl.getAttribute('data-msg');
-      var sIcon = sessionToastEl.getAttribute('data-icon') || 'fa-circle-check';
+    if (!window.MediMax || !window.MediMax.toast) return;
+    var toastEls = document.querySelectorAll('#mmSessionToast, .mm-auto-toast');
+    toastEls.forEach(function (el, idx) {
+      var sMsg = el.getAttribute('data-msg');
+      var sIcon = el.getAttribute('data-icon') || 'fa-circle-check';
       if (sMsg) {
         setTimeout(function () {
           window.MediMax.toast(sMsg, sIcon);
-        }, 150);
+        }, 150 + idx * 120);
       }
-    }
+    });
   }
 
   if (document.readyState === 'loading') {

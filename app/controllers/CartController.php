@@ -772,7 +772,7 @@ class CartController extends Controller {
                 if (!empty($userId)) {
                     $stmt = $pdo->prepare("
                         SELECT ci.id AS cart_id, ci.quantity, ci.product_id,
-                               p.name, p.slug, p.price, p.original_price, p.image, p.stock_quantity, p.is_active,
+                               p.name, p.slug, p.price, p.original_price, p.image, p.stock_quantity, p.requires_prescription, p.is_active,
                                c.name AS category
                         FROM cart_items ci
                         JOIN products p ON ci.product_id = p.id
@@ -784,7 +784,7 @@ class CartController extends Controller {
                 } else {
                     $stmt = $pdo->prepare("
                         SELECT ci.id AS cart_id, ci.quantity, ci.product_id,
-                               p.name, p.slug, p.price, p.original_price, p.image, p.stock_quantity, p.is_active,
+                               p.name, p.slug, p.price, p.original_price, p.image, p.stock_quantity, p.requires_prescription, p.is_active,
                                c.name AS category
                         FROM cart_items ci
                         JOIN products p ON ci.product_id = p.id
@@ -798,16 +798,17 @@ class CartController extends Controller {
                 $rows = $stmt->fetchAll();
                 foreach ($rows as $row) {
                     $items[] = [
-                        'id'             => (int)$row['cart_id'],
-                        'product_id'     => (int)$row['product_id'],
-                        'name'           => $row['name'],
-                        'slug'           => $row['slug'] ?? '',
-                        'price'          => (float)$row['price'],
-                        'original_price' => $row['original_price'] !== null ? (float)$row['original_price'] : null,
-                        'quantity'       => (int)$row['quantity'],
-                        'image'          => $row['image'] ?: 'placeholder.png',
-                        'stock_quantity' => (int)($row['stock_quantity'] ?? 0),
-                        'category'       => $row['category'] ?: 'Pharmacy'
+                        'id'                    => (int)$row['cart_id'],
+                        'product_id'            => (int)$row['product_id'],
+                        'name'                  => $row['name'],
+                        'slug'                  => $row['slug'] ?? '',
+                        'price'                 => (float)$row['price'],
+                        'original_price'        => $row['original_price'] !== null ? (float)$row['original_price'] : null,
+                        'quantity'              => (int)$row['quantity'],
+                        'image'                 => $row['image'] ?: 'placeholder.png',
+                        'stock_quantity'        => (int)($row['stock_quantity'] ?? 0),
+                        'requires_prescription' => (int)($row['requires_prescription'] ?? 0),
+                        'category'              => $row['category'] ?: 'Pharmacy'
                     ];
                 }
             } catch (PDOException $e) {
@@ -822,7 +823,7 @@ class CartController extends Controller {
                 try {
                     $placeholders = implode(',', array_fill(0, count($productIds), '?'));
                     $stmt = $pdo->prepare("
-                        SELECT p.id, p.name, p.slug, p.price, p.original_price, p.image, p.stock_quantity,
+                        SELECT p.id, p.name, p.slug, p.price, p.original_price, p.image, p.stock_quantity, p.requires_prescription,
                                c.name AS category
                         FROM products p
                         LEFT JOIN categories c ON p.category_id = c.id
@@ -833,16 +834,17 @@ class CartController extends Controller {
                     foreach ($rows as $r) {
                         $pid = (int)$r['id'];
                         $items[] = [
-                            'id'             => $pid,
-                            'product_id'     => $pid,
-                            'name'           => $r['name'],
-                            'slug'           => $r['slug'] ?? '',
-                            'price'          => (float)$r['price'],
-                            'original_price' => $r['original_price'] !== null ? (float)$r['original_price'] : null,
-                            'quantity'       => (int)($_SESSION['cart'][$pid] ?? 1),
-                            'image'          => $r['image'] ?: 'placeholder.png',
-                            'stock_quantity' => (int)($r['stock_quantity'] ?? 0),
-                            'category'       => $r['category'] ?: 'Pharmacy'
+                            'id'                    => $pid,
+                            'product_id'            => $pid,
+                            'name'                  => $r['name'],
+                            'slug'                  => $r['slug'] ?? '',
+                            'price'                 => (float)$r['price'],
+                            'original_price'        => $r['original_price'] !== null ? (float)$r['original_price'] : null,
+                            'quantity'              => (int)($_SESSION['cart'][$pid] ?? 1),
+                            'image'                 => $r['image'] ?: 'placeholder.png',
+                            'stock_quantity'        => (int)($r['stock_quantity'] ?? 0),
+                            'requires_prescription' => (int)($r['requires_prescription'] ?? 0),
+                            'category'              => $r['category'] ?: 'Pharmacy'
                         ];
                     }
                 } catch (PDOException $e) {

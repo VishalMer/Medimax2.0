@@ -59,6 +59,6 @@ $groups = [
 <div class="admin-rail__foot">
   <nav aria-label="Leave the console">
     <a class="rail-link" href="<?= url() ?>"><i class="fas fa-globe" aria-hidden="true"></i>Go to the shop</a>
-    <a class="rail-link is-exit" href="<?= url('login') ?>"><i class="fas fa-arrow-right-from-bracket" aria-hidden="true"></i>Log out</a>
+    <a class="rail-link is-exit" href="<?= url('logout') ?>"><i class="fas fa-arrow-right-from-bracket" aria-hidden="true"></i>Log out</a>
   </nav>
 </div>

@@ -123,96 +123,171 @@ $hasActiveFilter = ($filters['q'] !== '' || $filters['payment'] !== 'all' || $fi
 </form>
 
 <div class="mm-table-wrap">
-  <div class="mm-table-scroll">
-    <table class="mm-table" id="ordersTable">
-      <thead>
-        <tr>
-          <th scope="col">Order</th>
-          <th scope="col">Product</th>
-          <th scope="col">Qty</th>
-          <th scope="col">Amount</th>
-          <th scope="col">Payment</th>
-          <th scope="col">Delivery</th>
-          <th scope="col">Placed</th>
-          <th scope="col" class="text-end">Action</th>
-        </tr>
-      </thead>
-      <tbody>
-        <?php if (!empty($rows)): ?>
-          <?php foreach ($rows as $order): ?>
-            <?php
-              $oId   = $order['id'] ?? '';
-              $oName = $order['name'] ?? 'Product';
-              $oQty  = (int) ($order['quantity'] ?? 1);
-              $oAmt  = (float) ($order['price'] ?? 0) * $oQty;
-              $pay   = $order['payment']  ?? 'Pending';
-              $del   = $order['delivery'] ?? 'Processing';
-              $stamp = strtotime((string) ($order['placed_on'] ?? '')) ?: null;
-              $delTone = $del === 'Delivered' ? 'ok' : ($del === 'Shipped' ? 'info' : 'warn');
-            ?>
-            <tr id="order-row-<?= $oId ?>">
-              <td>
-                <span class="mm-table__id">#MX-<?= str_pad((string) $oId, 4, '0', STR_PAD_LEFT) ?></span><br>
-                <span style="font-size:.7rem;color:var(--ink-40)">user <?= htmlspecialchars((string) ($order['user_id'] ?? '—')) ?></span>
-              </td>
-              <td>
-                <div class="cell-product">
-                  <img class="mm-table__thumb" src="<?= asset('images/' . ($order['image'] ?? '')) ?>" alt="" loading="lazy"
-                       data-fallback="<?= asset('images/assets/MediMax_Logo.png') ?>">
-                  <div>
-                    <strong><?= htmlspecialchars($oName) ?></strong>
-                    <span>&#8377;<?= number_format((float) ($order['price'] ?? 0), 2) ?> each</span>
+  <div class="mm-orders-board" id="ordersTable">
+    <div class="mm-orders-head" aria-hidden="true">
+      <div>Order &amp; Customer</div>
+      <div>Products</div>
+      <div>Total &amp; Payment</div>
+      <div>Fulfilment</div>
+      <div class="text-lg-center">Actions</div>
+    </div>
+
+    <?php if (!empty($rows)): ?>
+      <div class="mm-orders-list">
+        <?php foreach ($rows as $order): ?>
+          <?php
+            $oId       = (int)($order['id'] ?? 0);
+            $oNum      = !empty($order['order_number']) ? $order['order_number'] : ('MX-' . str_pad((string)$oId, 4, '0', STR_PAD_LEFT));
+            $oName     = $order['name'] ?? 'Order';
+            $itemCount = (int)($order['item_count'] ?? 1);
+            $oQty      = (int)($order['quantity'] ?? 1);
+            $oItems    = $order['items'] ?? [];
+            if (empty($oItems)) {
+                $oItems = [['name' => $oName, 'image' => $order['image'] ?? 'placeholder.png', 'quantity' => $oQty]];
+            }
+            $oAmt      = (float)($order['total_amount'] ?? $order['price'] ?? 0);
+            $oDiscount = (float)($order['discount_amount'] ?? 0);
+            $pay       = $order['payment'] ?? 'Pending';
+            $payMethod = strtoupper((string)($order['payment_method'] ?? 'COD'));
+            $del       = $order['delivery'] ?? 'Processing';
+            $stamp     = strtotime((string)($order['placed_on'] ?? '')) ?: null;
+            $delTone   = $del === 'Delivered' ? 'ok' : ($del === 'Shipped' ? 'info' : ($del === 'Cancelled' ? 'danger' : 'warn'));
+            $payTone   = $pay === 'Completed' ? 'ok' : ($pay === 'Refunded' ? 'info' : ($pay === 'Failed' ? 'danger' : 'warn'));
+            $delStep   = match ($del) { 'Delivered' => 4, 'Shipped' => 3, 'Cancelled' => 0, default => 2 };
+            $detailUrl = url('admin-order-detail') . '&amp;id=' . $oId;
+            $thumbSlice= array_slice($oItems, 0, 3);
+            $extraThumbs = max(0, count($oItems) - 3);
+            $secondName  = $oItems[1]['name'] ?? '';
+          ?>
+          <article class="mm-order-row is-status-<?= $delTone ?>" id="order-row-<?= $oId ?>">
+            <!-- 1. Order & Customer -->
+            <div class="mm-order-col-id">
+              <a href="<?= $detailUrl ?>" class="mm-order-num" title="View full order details">
+                #<?= htmlspecialchars($oNum) ?>
+              </a>
+              <div class="mm-order-cust">
+                <span class="mm-order-cust__avatar">
+                  <img src="<?= profileImage($order['customer_image'] ?? 'default_pfp.jpg') ?>" alt="" loading="lazy">
+                </span>
+                <span class="mm-order-cust__name" title="<?= htmlspecialchars((string)($order['customer_email'] ?? '')) ?>">
+                  <?= htmlspecialchars((string)($order['customer'] ?? ('User #' . ($order['user_id'] ?? '—')))) ?>
+                </span>
+              </div>
+              <div class="mm-order-date num">
+                <i class="far fa-clock" aria-hidden="true"></i>
+                <?php if ($stamp): ?>
+                  <span><?= date('d M Y', $stamp) ?> &middot; <?= date('H:i', $stamp) ?></span>
+                <?php else: ?>
+                  <span>&mdash;</span>
+                <?php endif; ?>
+              </div>
+            </div>
+
+            <!-- 2. Multi-Item Products Preview -->
+            <div class="mm-order-col-items">
+              <a href="<?= $detailUrl ?>" class="mm-order-items-link">
+                <div class="mm-thumb-stack" aria-hidden="true">
+                  <?php foreach ($thumbSlice as $ti): ?>
+                    <span class="mm-thumb-stack__item">
+                      <img src="<?= asset('images/' . ($ti['image'] ?? 'placeholder.png')) ?>"
+                           alt=""
+                           loading="lazy"
+                           data-fallback="<?= asset('images/assets/MediMax_Logo.png') ?>">
+                    </span>
+                  <?php endforeach; ?>
+                  <?php if ($extraThumbs > 0): ?>
+                    <span class="mm-thumb-stack__more num">+<?= $extraThumbs ?></span>
+                  <?php endif; ?>
+                </div>
+
+                <div class="mm-order-items-text">
+                  <strong class="mm-order-items-title" title="<?= htmlspecialchars($oName) ?>"><?= htmlspecialchars($oName) ?></strong>
+                  <div class="mm-order-items-meta">
+                    <span class="num"><?= $itemCount ?> <?= $itemCount === 1 ? 'item' : 'items' ?> &middot; <?= $oQty ?> <?= $oQty === 1 ? 'unit' : 'units' ?></span>
+                    <?php if ($itemCount > 1): ?>
+                      <span class="mm-more-pill num">+<?= $itemCount - 1 ?> more</span>
+                    <?php endif; ?>
+                    <?php if (!empty($order['prescription_file'])): ?>
+                      <span class="mm-rx-inline">Rx</span>
+                    <?php endif; ?>
                   </div>
                 </div>
-              </td>
-              <td><span class="num">&times;<?= $oQty ?></span></td>
-              <td><span class="num">&#8377;<?= number_format($oAmt, 2) ?></span></td>
-              <td>
-                <span class="pill pill--<?= $pay === 'Completed' ? 'ok' : 'warn' ?>"><?= htmlspecialchars($pay) ?></span>
-                <?php if ($pay !== 'Completed'): ?>
-                  <button type="button" class="btn-mm btn-mm-light btn-mm-sm mt-2 btn-mark-order" data-mark="payment" data-order="<?= $oId ?>">
-                    <i class="fas fa-check" aria-hidden="true"></i><span>Mark paid</span>
-                  </button>
-                <?php endif; ?>
-              </td>
-              <td>
-                <span class="pill pill--<?= $delTone ?>"><?= htmlspecialchars($del) ?></span>
-                <?php if ($del !== 'Delivered'): ?>
-                  <button type="button" class="btn-mm btn-mm-light btn-mm-sm mt-2 btn-mark-order" data-mark="delivery" data-order="<?= $oId ?>">
-                    <i class="fas fa-check" aria-hidden="true"></i><span>Mark delivered</span>
-                  </button>
-                <?php endif; ?>
-              </td>
-              <td>
-                <?php if ($stamp): ?>
-                  <span class="num"><?= date('d M Y', $stamp) ?></span><br>
-                  <span class="num" style="font-size:.7rem;color:var(--ink-40)"><?= date('H:i', $stamp) ?></span>
-                <?php else: ?>
-                  <span style="color:var(--ink-40)">&mdash;</span>
-                <?php endif; ?>
-              </td>
-              <td class="is-actions text-end">
-                <button type="button" class="btn-mm btn-mm-danger btn-mm-sm btn-remove-order"
-                        data-remove-order="<?= $oId ?>">
+              </a>
+            </div>
+
+            <!-- 3. Total & Payment -->
+            <div class="mm-order-col-pay">
+              <div class="mm-order-total num">&#8377;<?= number_format($oAmt, 2) ?></div>
+              <?php if ($oDiscount > 0): ?>
+                <div class="mm-order-savings num">
+                  Saved &#8377;<?= number_format($oDiscount, 2) ?><?= !empty($order['coupon_code']) ? ' (' . htmlspecialchars($order['coupon_code']) . ')' : '' ?>
+                </div>
+              <?php endif; ?>
+              <div class="mm-order-pay-badges">
+                <span class="pill pill--<?= $payTone ?>"><?= htmlspecialchars($pay) ?></span>
+              </div>
+            </div>
+
+            <!-- 4. Fulfilment Stage -->
+            <div class="mm-order-col-fulfil">
+              <span class="pill pill--<?= $delTone ?>"><?= htmlspecialchars($del) ?></span>
+              <?php if ($del !== 'Cancelled'): ?>
+                <div class="mm-mini-progress" title="Stage <?= $delStep ?> of 4">
+                  <?php for ($s = 1; $s <= 4; $s++): ?>
+                    <span class="mm-mini-progress__bar <?= $delStep >= $s ? 'is-done' : '' ?>"></span>
+                  <?php endfor; ?>
+                </div>
+              <?php endif; ?>
+            </div>
+
+            <!-- 5. Actions -->
+            <?php
+              $isPaidDone       = in_array($pay, ['Completed', 'Refunded'], true);
+              $isDelivered      = ($del === 'Delivered');
+              $isCancelled      = ($del === 'Cancelled');
+              $isFullyCompleted = ($isPaidDone && $isDelivered) || $isCancelled;
+            ?>
+            <div class="mm-order-col-acts<?= $isFullyCompleted ? ' is-single' : '' ?>">
+              <a href="<?= $detailUrl ?>" class="btn-mm btn-mm-primary btn-mm-sm mm-order-act-btn" title="View full order details">
+                <i class="fas fa-eye" aria-hidden="true"></i><span>View</span>
+              </a>
+              <?php if (!$isFullyCompleted): ?>
+                <button type="button"
+                        class="btn-mm btn-mm-danger btn-mm-sm mm-order-act-btn btn-remove-order"
+                        data-remove-order="<?= $oId ?>"
+                        data-order-num="<?= htmlspecialchars($oNum) ?>"
+                        <?= $isDelivered ? 'disabled aria-disabled="true" title="Delivered orders cannot be cancelled"' : 'title="Cancel order"' ?>>
                   <i class="fa-solid fa-ban" aria-hidden="true"></i><span>Cancel</span>
                 </button>
-              </td>
-            </tr>
-          <?php endforeach; ?>
-        <?php else: ?>
-          <tr>
-            <td colspan="8" class="mm-table__empty">
-              <i class="fas fa-receipt" aria-hidden="true"></i>
-              <?php if ($hasActiveFilter): ?>
-                No orders match your current filter. <a href="<?= url('admin-orders') ?>">Clear all filters</a>.
-              <?php else: ?>
-                No orders yet.
+                <button type="button"
+                        class="mm-order-quick-btn mm-order-act-btn btn-mark-order"
+                        data-mark="payment"
+                        data-order="<?= $oId ?>"
+                        <?= $isPaidDone ? 'disabled aria-disabled="true" title="Payment already completed"' : 'title="Mark payment as completed"' ?>>
+                  <i class="fas fa-check" aria-hidden="true"></i><span><?= $isPaidDone ? 'Paid' : 'Mark paid' ?></span>
+                </button>
+                <button type="button"
+                        class="mm-order-quick-btn mm-order-act-btn btn-mark-order"
+                        data-mark="delivery"
+                        data-order="<?= $oId ?>"
+                        <?= $isDelivered ? 'disabled aria-disabled="true" title="Order already delivered"' : 'title="Mark order as delivered"' ?>>
+                  <i class="fas fa-truck-fast" aria-hidden="true"></i><span><?= $isDelivered ? 'Delivered' : 'Deliver' ?></span>
+                </button>
               <?php endif; ?>
-            </td>
-          </tr>
+            </div>
+          </article>
+        <?php endforeach; ?>
+      </div>
+    <?php else: ?>
+      <div class="mm-table__empty">
+        <i class="fas fa-receipt" aria-hidden="true"></i>
+        <?php if ($hasActiveFilter): ?>
+          No orders match your current filter. <a href="<?= url('admin-orders') ?>">Clear all filters</a>.
+        <?php else: ?>
+          No orders yet.
         <?php endif; ?>
-      </tbody>
-    </table>
+      </div>
+    <?php endif; ?>
   </div>
 
   <?php Controller::component('admin_pagination', [
@@ -260,7 +335,8 @@ document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('.btn-remove-order').forEach(function(btn) {
     btn.addEventListener('click', function() {
       var oId = this.getAttribute('data-remove-order');
-      if (confirm('Are you sure you want to cancel order #MX-' + oId.padStart(4, '0') + '?')) {
+      var oNum = this.getAttribute('data-order-num') || ('MX-' + oId.padStart(4, '0'));
+      if (confirm('Are you sure you want to cancel order #' + oNum + '?')) {
         handleOrderAction(oId, 'remove_order');
       }
     });

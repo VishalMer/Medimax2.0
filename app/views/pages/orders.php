@@ -250,6 +250,17 @@ $deliveryMeta = static function (string $status): array {
                       - <span class="num"><?= htmlspecialchars($order['shipping_pincode']) ?></span>
                     <?php endif; ?>
                   </p>
+                  <?php if (!empty($order['prescription_file'])): ?>
+                    <p class="mb-0 mt-2" style="font-size: .8rem;">
+                      <a href="<?= BASE_URL . 'public/' . ltrim(htmlspecialchars($order['prescription_file']), '/') ?>"
+                         target="_blank"
+                         rel="noopener noreferrer"
+                         class="text-decoration-none fw-semibold"
+                         style="color: var(--teal-700, #2C7A80);">
+                        <i class="fas fa-file-prescription me-1"></i>View uploaded prescription
+                      </a>
+                    </p>
+                  <?php endif; ?>
                 </div>
 
                 <!-- Right: Financial Breakdown -->

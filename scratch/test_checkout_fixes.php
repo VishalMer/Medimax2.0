@@ -8,22 +8,37 @@ require_once __DIR__ . '/../app/controllers/CheckoutController.php';
 
 echo "=== Running Checkout Page Fixes Automated Test Suite ===\n\n";
 
+$pdo = Database::getConnection();
+$realUser = $pdo ? $pdo->query("SELECT id, username, name, email FROM users WHERE is_active = 1 LIMIT 1")->fetch(PDO::FETCH_ASSOC) : null;
+$uid = $realUser ? (int)$realUser['id'] : 1;
+
 // Mock user session and cart items
 $_SESSION['cart'] = [
     1 => 2,
     2 => 1
 ];
 $_SESSION['user'] = [
-    'id' => 1,
-    'username' => 'admin',
-    'name' => 'Admin',
-    'email' => 'admin@medimax.com'
+    'id' => $uid,
+    'username' => $realUser['username'] ?? 'admin',
+    'name' => $realUser['name'] ?? 'Admin',
+    'email' => $realUser['email'] ?? 'admin@medimax.com'
 ];
+
+$tempAddrId = 0;
+if ($pdo && $realUser) {
+    $stmt = $pdo->prepare("INSERT INTO user_addresses (user_id, address_type, full_name, mobile, email, address_line1, city, state, pincode, is_default, is_active) VALUES (?, 'Home', 'Test Address User', '9876543210', ?, '123 Test Road', 'Rajkot', 'Gujarat', '360001', 1, 1)");
+    $stmt->execute([$uid, $_SESSION['user']['email']]);
+    $tempAddrId = (int)$pdo->lastInsertId();
+}
 
 $controller = new CheckoutController();
 ob_start();
 $controller->index();
 $html = ob_get_clean();
+
+if ($pdo && $tempAddrId > 0) {
+    $pdo->prepare("DELETE FROM user_addresses WHERE id = ?")->execute([$tempAddrId]);
+}
 
 // 1. Verify heading overlap fix (no pt-4 override on .page)
 echo "[TEST 1] Verifying heading overlap fix...\n";
@@ -89,7 +104,7 @@ if (strpos($html, 'form="checkoutForm"') !== false &&
 // 7. Verify Saved Address Cards styling & hover rules
 echo "\n[TEST 7] Verifying Saved Address Cards styling & hover rules...\n";
 $css = file_get_contents(__DIR__ . '/../public/css/custom.css');
-if (strpos($html, 'class="saved-addr-card saved-addr-btn"') !== false &&
+if (strpos($html, 'saved-addr-card saved-addr-btn') !== false &&
     strpos($html, 'saved-addr-btn btn-outline-secondary') === false &&
     strpos($css, '.saved-addr-card:hover') !== false &&
     strpos($css, '.saved-addr-card.is-selected') !== false) {

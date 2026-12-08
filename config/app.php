@@ -49,7 +49,14 @@ function asset($path) {
         }
     }
     
-    return BASE_URL . 'public/' . $cleanPath;
+    $url = BASE_URL . 'public/' . $cleanPath;
+    if (preg_match('/\.(css|js)$/i', $cleanPath)) {
+        $fullPath = PUBLIC_PATH . '/' . $cleanPath;
+        if (file_exists($fullPath)) {
+            $url .= '?v=' . filemtime($fullPath);
+        }
+    }
+    return $url;
 }
 
 // Helpers for specific image categories

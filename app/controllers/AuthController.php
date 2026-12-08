@@ -22,8 +22,9 @@ class AuthController extends Controller {
 
         $errorMessage = $_SESSION['flash_error'] ?? '';
         unset($_SESSION['flash_error']);
-        $successMessage = $_SESSION['flash_success'] ?? '';
-        unset($_SESSION['flash_success']);
+        $errorField = '';
+        $successMessage = $_SESSION['flash_success'] ?? ($_SESSION['flash_toast']['message'] ?? '');
+        unset($_SESSION['flash_success'], $_SESSION['flash_toast']);
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $identifier = trim($_POST['identifier'] ?? '');
@@ -31,6 +32,7 @@ class AuthController extends Controller {
 
             if (empty($identifier) || empty($password)) {
                 $errorMessage = 'Please provide both your username or email and password.';
+                $errorField = empty($identifier) ? 'identifier' : 'password';
             } else {
                 $pdo = Database::getConnection();
                 if (!$pdo) {
@@ -47,9 +49,12 @@ class AuthController extends Controller {
 
                         if (!$user) {
                             $errorMessage = 'No account found with this email or username. Please check your credentials or create a new account.';
+                            $errorField = 'identifier';
                         } elseif (!password_verify($password, $user['password'])) {
                             $errorMessage = 'Incorrect password. Please verify your password and try again.';
+                            $errorField = 'password';
                         } elseif ($user['status'] !== 'active' || (isset($user['is_active']) && (int)$user['is_active'] === 0)) {
+                            $errorField = 'identifier';
                             if (!empty($user['token'])) {
                                 $errorMessage = 'Your account is inactive. Please check your email for the activation link to activate your account.';
                             } else {
@@ -96,6 +101,7 @@ class AuthController extends Controller {
         $this->view('pages/login', [
             'pageTitle'      => 'Login - MediMax.com',
             'errorMessage'   => $errorMessage,
+            'errorField'     => $errorField,
             'successMessage' => $successMessage,
             'old'            => ['identifier' => $_POST['identifier'] ?? '']
         ]);
@@ -727,10 +733,10 @@ class AuthController extends Controller {
                                     ':token'    => $token
                                 ]);
 
-                                // Build Activation Link matching MCA_2026
+                                // Build Activation Link via standard query-parameter route
                                 $appName = env('APP_NAME', 'MediMax');
                                 $appUrl  = rtrim(env('APP_URL', 'http://localhost/MediMax'), '/');
-                                $activationLink = "{$appUrl}/verify_email.php?email=" . urlencode($email) . "&token=" . urlencode($token);
+                                $activationLink = "{$appUrl}/?page=verify-email&email=" . urlencode($email) . "&token=" . urlencode($token);
 
                                 // Send Activation Email via PHPMailer
                                 $subject = "Activate your {$appName} account";

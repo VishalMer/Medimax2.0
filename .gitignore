@@ -29,4 +29,7 @@ vendor/
 *.db
 phpunit.xml
 coverage/
+
+# Runtime prescription uploads
+public/uploads/
 

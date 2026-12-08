@@ -11,6 +11,7 @@ $sections = [
     'admin-add-product'      => 'Catalogue',
     'admin-update-product'   => 'Catalogue',
     'admin-orders'           => 'Fulfilment',
+    'admin-order-detail'     => 'Fulfilment',
     'admin-users'            => 'People',
     'admin-add-user'         => 'People',
     'admin-update-user'      => 'People',

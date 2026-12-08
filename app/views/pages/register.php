@@ -48,17 +48,17 @@
       <p class="lede">You only need a username, an email and a password.</p>
 
       <?php if (!empty($errorMessage)): ?>
-        <div class="alert alert-danger d-flex align-items-center gap-2 py-2 px-3 mb-3 rounded-3" role="alert" style="font-size: .88rem; line-height: 1.4;">
-          <i class="fas fa-circle-exclamation flex-shrink-0 text-danger"></i>
-          <div><?= $errorMessage ?></div>
-        </div>
+        <div class="mm-auto-toast"
+             data-msg="<?= htmlspecialchars($errorMessage, ENT_QUOTES, 'UTF-8') ?>"
+             data-icon="fa-circle-exclamation"
+             style="display:none;"></div>
       <?php endif; ?>
 
       <?php if (!empty($successMessage)): ?>
-        <div class="alert alert-success d-flex align-items-center gap-2 py-2 px-3 mb-3 rounded-3" role="alert" style="font-size: .88rem; line-height: 1.4;">
-          <i class="fas fa-circle-check flex-shrink-0 text-success"></i>
-          <div><?= $successMessage ?></div>
-        </div>
+        <div class="mm-auto-toast"
+             data-msg="<?= htmlspecialchars($successMessage, ENT_QUOTES, 'UTF-8') ?>"
+             data-icon="fa-circle-check"
+             style="display:none;"></div>
       <?php endif; ?>
 
       <form method="post" id="registrationForm" action="<?= url('register') ?>" novalidate>
@@ -121,7 +121,7 @@
 
       $.ajax({
           type: 'GET',
-          url: 'check_duplicate_Email.php',
+          url: <?= json_encode(url('check-duplicate-email')) ?>,
           data: {
               email1: email
           },
