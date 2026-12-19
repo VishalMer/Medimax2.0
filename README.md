@@ -8,6 +8,13 @@
   A full-stack PHP &amp; MySQL e-commerce pharmacy storefront and role-based administration console featuring Razorpay online payments, prescription uploads, live search autocomplete, discount coupons, OTP password recovery, and a customer support inbox.
 </p>
 
+<p align="center">
+  <img src="https://img.shields.io/badge/PHP-8.x-777BB4?style=flat-square&logo=php&logoColor=white" alt="PHP 8.x" />
+  <img src="https://img.shields.io/badge/MySQL-MariaDB-4479A1?style=flat-square&logo=mysql&logoColor=white" alt="MySQL / MariaDB" />
+  <img src="https://img.shields.io/badge/Bootstrap-5-7952B3?style=flat-square&logo=bootstrap&logoColor=white" alt="Bootstrap 5" />
+  <img src="https://img.shields.io/badge/Razorpay-Checkout-0C2451?style=flat-square&logo=razorpay&logoColor=white" alt="Razorpay Checkout" />
+</p>
+
 ---
 
 ## Table of Contents
@@ -32,6 +39,9 @@ MediMax is built on a custom PHP MVC architecture (`app/core/Router.php`, `app/c
 
 1. **Customer Storefront** — Browse 9 pharmacy & wellness categories, run tokenized/fuzzy live searches, manage persistent wishlists and shopping carts, apply category-scoped promo codes, upload prescriptions, and pay via **Razorpay** or **Cash on Delivery (COD)**.
 2. **Admin & Owner Console** — Manage products, stock, orders, payment/delivery statuses, discount coupons, user accounts/roles, and customer support inquiries from a protected dashboard.
+
+> [!NOTE]
+> **Demo & Educational Disclaimer:** MediMax is a demonstration and educational e-commerce pharmacy project—not a licensed clinical or commercial dispensing platform. Use **Razorpay Test Mode** keys (`rzp_test_...`) in development and do not upload real patient prescriptions or sensitive medical records on public or shared demo deployments.
 
 ---
 
