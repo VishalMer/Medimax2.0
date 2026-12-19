@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/images/assets/MediMax_Logo2.png" alt="MediMax Pharmacy Logo" width="220" />
+  <img src="public/images/assets/MediMax_Logo2_rounded.png" alt="MediMax Pharmacy Logo" width="220" />
 </p>
 
 <h1 align="center">MediMax — Online Pharmacy &amp; Admin Management System</h1>
