@@ -211,8 +211,7 @@
               errorMessage = 'Please upload a file.';
             }
           }
-          if (!errorMessage && field.is('select') && validationType.includes('required') &&
-              (value === '' || field.find('option:selected').index() === 0)) {
+          if (field.is('select') && validationType.includes('required') && value === '') {
             errorMessage = 'Please select an option.';
           }
 

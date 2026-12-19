@@ -1960,4 +1960,338 @@ class AdminController extends Controller {
         header('Location: ' . ($_SERVER['HTTP_REFERER'] ?? url('admin')));
         exit;
     }
+
+    /**
+     * Support & Contact Messages Inbox
+     */
+    public function messages() {
+        require_once APP_PATH . '/controllers/ContactController.php';
+        $pdo = Database::getConnection();
+        $messages = [];
+
+        $pgParams = $this->parsePaginationParams(10);
+        $perPage  = $pgParams['per_page'];
+        $reqPage  = $pgParams['current_page'];
+
+        $search       = trim((string)($_GET['q'] ?? ''));
+        $statusFilter = strtolower(trim((string)($_GET['status'] ?? 'all')));
+        if (!in_array($statusFilter, ['all', 'unread', 'read', 'replied', 'closed'], true)) {
+            $statusFilter = 'all';
+        }
+
+        $summary = [
+            'total_all'   => 0,
+            'unread_all'  => 0,
+            'read_all'    => 0,
+            'replied_all' => 0,
+            'closed_all'  => 0,
+        ];
+        $pagination = $this->buildPaginationMeta($reqPage, $perPage, 0);
+
+        if ($pdo) {
+            try {
+                ContactController::ensureSchemaColumns($pdo);
+
+                $sumRow = $pdo->query("
+                    SELECT
+                        COUNT(*) AS total_all,
+                        COALESCE(SUM(CASE WHEN status = 'unread'  THEN 1 ELSE 0 END), 0) AS unread_all,
+                        COALESCE(SUM(CASE WHEN status = 'read'    THEN 1 ELSE 0 END), 0) AS read_all,
+                        COALESCE(SUM(CASE WHEN status = 'replied' THEN 1 ELSE 0 END), 0) AS replied_all,
+                        COALESCE(SUM(CASE WHEN status = 'closed'  THEN 1 ELSE 0 END), 0) AS closed_all
+                    FROM contact_messages
+                ")->fetch();
+
+                if ($sumRow) {
+                    $summary = [
+                        'total_all'   => (int)$sumRow['total_all'],
+                        'unread_all'  => (int)$sumRow['unread_all'],
+                        'read_all'    => (int)$sumRow['read_all'],
+                        'replied_all' => (int)$sumRow['replied_all'],
+                        'closed_all'  => (int)$sumRow['closed_all'],
+                    ];
+                }
+
+                $where = [];
+                $params = [];
+
+                if ($search !== '') {
+                    $like = '%' . $search . '%';
+                    $where[] = "(m.name LIKE :q1 OR m.email LIKE :q2 OR COALESCE(m.phone, '') LIKE :q3 OR COALESCE(m.subject, '') LIKE :q4 OR m.message LIKE :q5)";
+                    $params[':q1'] = $like;
+                    $params[':q2'] = $like;
+                    $params[':q3'] = $like;
+                    $params[':q4'] = $like;
+                    $params[':q5'] = $like;
+                }
+
+                if ($statusFilter !== 'all') {
+                    $where[] = "m.status = :status";
+                    $params[':status'] = $statusFilter;
+                }
+
+                $whereSql = !empty($where) ? ('WHERE ' . implode(' AND ', $where)) : '';
+
+                $countStmt = $pdo->prepare("SELECT COUNT(*) FROM contact_messages m {$whereSql}");
+                $this->bindQueryParams($countStmt, $params);
+                $countStmt->execute();
+                $filteredTotal = (int)$countStmt->fetchColumn();
+
+                $pagination = $this->buildPaginationMeta($reqPage, $perPage, $filteredTotal);
+
+                $stmt = $pdo->prepare("
+                    SELECT m.*, u.name AS replied_by_name
+                    FROM contact_messages m
+                    LEFT JOIN users u ON m.replied_by = u.id
+                    {$whereSql}
+                    ORDER BY (m.status = 'unread') DESC, m.id DESC
+                    LIMIT :limit OFFSET :offset
+                ");
+                $this->bindQueryParams($stmt, $params);
+                $stmt->bindValue(':limit', $pagination['per_page'], PDO::PARAM_INT);
+                $stmt->bindValue(':offset', $pagination['offset'], PDO::PARAM_INT);
+                $stmt->execute();
+                $messages = $stmt->fetchAll() ?: [];
+            } catch (PDOException $e) {
+                error_log("AdminController messages error: " . $e->getMessage());
+            }
+        }
+
+        $this->view('pages/admin/messages', [
+            'messages'   => $messages,
+            'summary'    => $summary,
+            'filters'    => [
+                'q'        => $search,
+                'status'   => $statusFilter,
+                'per_page' => $perPage,
+            ],
+            'pagination' => $pagination,
+            'adminUser'  => $this->adminUser,
+            'pageTitle'  => 'Support Messages'
+        ]);
+    }
+
+    /**
+     * Single Contact Message Detail + Auto-Mark Read + Reply Form
+     */
+    public function messageDetail() {
+        require_once APP_PATH . '/controllers/ContactController.php';
+        $pdo = Database::getConnection();
+        $id  = (int)($_GET['id'] ?? 0);
+
+        $msg = null;
+        $registeredUser = null;
+
+        if ($pdo && $id > 0) {
+            try {
+                ContactController::ensureSchemaColumns($pdo);
+
+                $stmt = $pdo->prepare("
+                    SELECT m.*, u.name AS replied_by_name
+                    FROM contact_messages m
+                    LEFT JOIN users u ON m.replied_by = u.id
+                    WHERE m.id = :id
+                    LIMIT 1
+                ");
+                $stmt->execute([':id' => $id]);
+                $msg = $stmt->fetch();
+
+                if ($msg) {
+                    if (($msg['status'] ?? '') === 'unread') {
+                        $pdo->prepare("UPDATE contact_messages SET status = 'read', updated_at = NOW() WHERE id = :id")
+                            ->execute([':id' => $id]);
+                        $msg['status'] = 'read';
+                    }
+
+                    $uStmt = $pdo->prepare("SELECT id, name, username, email, role, image FROM users WHERE LOWER(email) = LOWER(:email) LIMIT 1");
+                    $uStmt->execute([':email' => $msg['email']]);
+                    $registeredUser = $uStmt->fetch() ?: null;
+                }
+            } catch (PDOException $e) {
+                error_log("AdminController messageDetail error: " . $e->getMessage());
+            }
+        }
+
+        if (!$msg) {
+            $_SESSION['flash_error'] = 'Support message not found.';
+            header('Location: ' . url('admin-messages'));
+            exit;
+        }
+
+        $ticketRef = 'MSG-' . str_pad((string)$msg['id'], 4, '0', STR_PAD_LEFT);
+
+        $this->view('pages/admin/message_detail', [
+            'messageItem'    => $msg,
+            'registeredUser' => $registeredUser,
+            'ticketRef'      => $ticketRef,
+            'adminUser'      => $this->adminUser,
+            'pageTitle'      => 'Inquiry #' . $ticketRef
+        ]);
+    }
+
+    /**
+     * Update contact message status or send + store an admin reply.
+     */
+    public function updateMessageStatus() {
+        require_once APP_PATH . '/controllers/ContactController.php';
+        if (session_status() === PHP_SESSION_NONE) {
+            session_start();
+        }
+
+        $id       = (int)($_REQUEST['message_id'] ?? $_REQUEST['id'] ?? 0);
+        $action   = strtolower(trim((string)($_REQUEST['action'] ?? '')));
+        $returnTo = strtolower(trim((string)($_REQUEST['return_to'] ?? '')));
+        $isAjax   = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') || isset($_GET['ajax']);
+
+        $redirectUrl = ($returnTo === 'detail' && $id > 0)
+            ? (url('admin-message-detail') . '&id=' . $id)
+            : url('admin-messages');
+
+        $pdo = Database::getConnection();
+        if (!$pdo || $id <= 0) {
+            if ($isAjax) {
+                http_response_code(400);
+                header('Content-Type: application/json');
+                echo json_encode(['success' => false, 'message' => 'Invalid support message request.']);
+                exit;
+            }
+            $_SESSION['flash_error'] = 'Invalid support message request.';
+            header('Location: ' . url('admin-messages'));
+            exit;
+        }
+
+        try {
+            ContactController::ensureSchemaColumns($pdo);
+
+            $stmt = $pdo->prepare("SELECT * FROM contact_messages WHERE id = :id LIMIT 1");
+            $stmt->execute([':id' => $id]);
+            $msgRow = $stmt->fetch();
+
+            if (!$msgRow) {
+                if ($isAjax) {
+                    http_response_code(404);
+                    header('Content-Type: application/json');
+                    echo json_encode(['success' => false, 'message' => 'Message not found.']);
+                    exit;
+                }
+                $_SESSION['flash_error'] = 'Support message not found.';
+                header('Location: ' . url('admin-messages'));
+                exit;
+            }
+
+            $ticketRef = 'MSG-' . str_pad((string)$id, 4, '0', STR_PAD_LEFT);
+            $newStatus = $msgRow['status'];
+            $flashMsg  = '';
+
+            if ($action === 'reply') {
+                $replyText = trim((string)($_POST['reply_message'] ?? ''));
+                if (mb_strlen($replyText) < 3 || mb_strlen($replyText) > 3000) {
+                    $_SESSION['flash_error'] = 'Reply message must be between 3 and 3000 characters.';
+                    header('Location: ' . url('admin-message-detail') . '&id=' . $id);
+                    exit;
+                }
+
+                $adminId = (int)($this->adminUser['id'] ?? 0);
+                $upd = $pdo->prepare("
+                    UPDATE contact_messages
+                    SET status = 'replied',
+                        admin_reply = :reply,
+                        replied_by = :aid,
+                        replied_at = NOW(),
+                        updated_at = NOW()
+                    WHERE id = :id
+                ");
+                $upd->execute([
+                    ':reply' => $replyText,
+                    ':aid'   => $adminId > 0 ? $adminId : null,
+                    ':id'    => $id,
+                ]);
+                $newStatus = 'replied';
+
+                $mailSent = false;
+                if (function_exists('sendEmail') && defined('SMTP_USERNAME') && SMTP_USERNAME !== '' && defined('SMTP_PASSWORD') && SMTP_PASSWORD !== '') {
+                    $safeCustomer = htmlspecialchars((string)$msgRow['name']);
+                    $safeSubject  = htmlspecialchars((string)($msgRow['subject'] ?: 'Your MediMax Inquiry'));
+                    $safeReply    = nl2br(htmlspecialchars($replyText));
+                    $safeOrig     = nl2br(htmlspecialchars((string)$msgRow['message']));
+                    $staffName    = htmlspecialchars((string)($this->adminUser['name'] ?? 'MediMax Pharmacist'));
+                    $mailSubject  = "Re: " . ($msgRow['subject'] ?: 'Your MediMax Inquiry') . " [{$ticketRef}]";
+                    $mailBody = "
+                        <div style='font-family:Arial,sans-serif;max-width:580px;margin:0 auto;color:#10293C;'>
+                          <h2 style='color:#26547C;margin-bottom:8px;'>Reply from MediMax Pharmacy ({$ticketRef})</h2>
+                          <p>Hi {$safeCustomer},</p>
+                          <div style='background:#E4F3EC;border:1px solid #B7DEC9;border-radius:8px;padding:14px 16px;margin:14px 0;'>
+                            {$safeReply}
+                          </div>
+                          <p style='font-size:13px;color:#475569;margin-bottom:14px;'>Answered by <strong>{$staffName}</strong> &middot; MediMax Licensed Chemist</p>
+                          <div style='background:#F8FAFC;border-left:3px solid #CBD5E1;padding:10px 14px;font-size:12px;color:#64748B;'>
+                            <strong>Your original inquiry ({$safeSubject}):</strong><br>{$safeOrig}
+                          </div>
+                        </div>
+                    ";
+                    $mailSent = @sendEmail((string)$msgRow['email'], $mailSubject, $mailBody);
+                }
+
+                $flashMsg = $mailSent
+                    ? "Reply saved and emailed to {$msgRow['email']} (#{$ticketRef})."
+                    : "Reply saved to #{$ticketRef}. (Email notification skipped — verify SMTP credentials in .env if needed.)";
+                $_SESSION['flash_success'] = $flashMsg;
+                header('Location: ' . url('admin-message-detail') . '&id=' . $id);
+                exit;
+            }
+
+            $statusMap = [
+                'mark_read'   => 'read',
+                'read'        => 'read',
+                'mark_unread' => 'unread',
+                'unread'      => 'unread',
+                'mark_closed' => 'closed',
+                'close'       => 'closed',
+                'reopen'      => !empty($msgRow['admin_reply']) ? 'replied' : 'read',
+            ];
+
+            if (!isset($statusMap[$action])) {
+                if ($isAjax) {
+                    http_response_code(400);
+                    header('Content-Type: application/json');
+                    echo json_encode(['success' => false, 'message' => 'Unknown status action.']);
+                    exit;
+                }
+                $_SESSION['flash_error'] = 'Unknown status action.';
+                header('Location: ' . $redirectUrl);
+                exit;
+            }
+
+            $newStatus = $statusMap[$action];
+            $pdo->prepare("UPDATE contact_messages SET status = :status, updated_at = NOW() WHERE id = :id")
+                ->execute([':status' => $newStatus, ':id' => $id]);
+
+            $flashMsg = "Inquiry #{$ticketRef} marked as " . ucfirst($newStatus) . '.';
+
+            if ($isAjax) {
+                header('Content-Type: application/json');
+                echo json_encode([
+                    'success' => true,
+                    'status'  => $newStatus,
+                    'message' => $flashMsg,
+                ]);
+                exit;
+            }
+
+            $_SESSION['flash_success'] = $flashMsg;
+            header('Location: ' . $redirectUrl);
+            exit;
+        } catch (PDOException $e) {
+            error_log("AdminController updateMessageStatus error: " . $e->getMessage());
+            if ($isAjax) {
+                http_response_code(500);
+                header('Content-Type: application/json');
+                echo json_encode(['success' => false, 'message' => 'Database error updating message.']);
+                exit;
+            }
+            $_SESSION['flash_error'] = 'Database error updating support message.';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+    }
 }

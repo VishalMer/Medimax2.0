@@ -1,4 +1,13 @@
-<?php Controller::partial('layouts/header', ['pageTitle' => $pageTitle ?? 'Contact Us - MediMax.com']); ?>
+<?php
+Controller::partial('layouts/header', ['pageTitle' => $pageTitle ?? 'Contact Us - MediMax.com']);
+
+$fv = $formValues ?? [];
+$valName    = (string)($fv['name'] ?? '');
+$valEmail   = (string)($fv['email'] ?? '');
+$valPhone   = (string)($fv['phone'] ?? '');
+$valSubject = (string)($fv['subject'] ?? ($_GET['subject'] ?? ''));
+$valMessage = (string)($fv['message'] ?? '');
+?>
 
 <div class="page">
   <div class="mm-container">
@@ -24,18 +33,22 @@
           </div>
 
           <div class="panel__body">
-            <form action="" method="post" novalidate>
+            <form id="contactForm" action="<?= url('contact/submit') ?>" method="post" novalidate>
               <div class="row">
                 <div class="col-md-6">
                   <div class="mm-field">
                     <label for="name">Your name</label>
-                    <input class="mm-input" type="text" id="name" name="name" placeholder="Priya Patel" required data-validation="required alpha min" data-min="2">
+                    <input class="mm-input" type="text" id="name" name="name" placeholder="Priya Patel"
+                           value="<?= htmlspecialchars($valName) ?>"
+                           required maxlength="150" data-validation="required min max" data-min="2" data-max="150">
                   </div>
                 </div>
                 <div class="col-md-6">
                   <div class="mm-field">
                     <label for="email">Email</label>
-                    <input class="mm-input" type="email" id="email" name="email" placeholder="you@example.com" required data-validation="required email">
+                    <input class="mm-input" type="email" id="email" name="email" placeholder="you@example.com"
+                           value="<?= htmlspecialchars($valEmail) ?>"
+                           required data-validation="required email">
                   </div>
                 </div>
               </div>
@@ -44,25 +57,33 @@
                 <div class="col-md-6">
                   <div class="mm-field">
                     <label for="phone">Phone <span style="color:var(--ink-40);font-weight:500">(optional)</span></label>
-                    <input class="mm-input" type="tel" id="phone" name="phone" placeholder="+91 12345 67890" data-validation="max" data-max="20">
+                    <input class="mm-input" type="tel" id="phone" name="phone" placeholder="+91 12345 67890"
+                           value="<?= htmlspecialchars($valPhone) ?>"
+                           maxlength="20" data-validation="max" data-max="20">
                   </div>
                 </div>
                 <div class="col-md-6">
                   <div class="mm-field">
                     <label for="subject">Subject</label>
-                    <input class="mm-input" type="text" id="subject" name="subject" placeholder="Order MX-0003" data-validation="max" data-max="120">
+                    <input class="mm-input" type="text" id="subject" name="subject" placeholder="Order MED-2026-12345"
+                           value="<?= htmlspecialchars($valSubject) ?>"
+                           maxlength="150" data-validation="max" data-max="150">
                   </div>
                 </div>
               </div>
 
               <div class="mm-field">
-                <label for="message">Message</label>
-                <textarea class="mm-input" id="message" name="message" rows="5" data-validation="required min max" data-min="10" data-max="2000"
-                          placeholder="Tell us what you need. Include an order number if your question is about a delivery."></textarea>
+                <div class="d-flex justify-content-between align-items-baseline">
+                  <label for="message">Message</label>
+                  <span class="num" id="contactMsgCounter" style="font-size:.74rem;color:var(--ink-40)"><?= mb_strlen($valMessage) ?> / 2000</span>
+                </div>
+                <textarea class="mm-input" id="message" name="message" rows="5" required maxlength="2000"
+                          data-validation="required min max" data-min="10" data-max="2000"
+                          placeholder="Tell us what you need. Include an order number if your question is about a delivery."><?= htmlspecialchars($valMessage) ?></textarea>
               </div>
 
               <div class="form-actions">
-                <button type="submit" class="btn-mm btn-mm-primary btn-mm-lg btn-mm-block">
+                <button type="submit" id="contactSubmitBtn" class="btn-mm btn-mm-primary btn-mm-lg btn-mm-block">
                   <i class="fas fa-paper-plane" aria-hidden="true"></i><span>Send message</span>
                 </button>
               </div>
@@ -149,5 +170,19 @@
     </div>
   </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var msgEl = document.getElementById('message');
+  var cntEl = document.getElementById('contactMsgCounter');
+  if (msgEl && cntEl) {
+    var updateCount = function () {
+      cntEl.textContent = msgEl.value.length + ' / 2000';
+    };
+    msgEl.addEventListener('input', updateCount);
+    updateCount();
+  }
+});
+</script>
 
 <?php Controller::partial('layouts/footer'); ?>

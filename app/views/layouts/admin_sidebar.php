@@ -17,6 +17,9 @@ $groups = [
     'Fulfilment' => [
         ['page' => 'admin-orders',          'icon' => 'fa-truck-fast',    'label' => 'Orders'],
     ],
+    'Support' => [
+        ['page' => 'admin-messages',        'icon' => 'fa-envelope',      'label' => 'Messages'],
+    ],
     'People' => [
         ['page' => 'admin-users',           'icon' => 'fa-users',         'label' => 'Users'],
         ['page' => 'admin-add-user',        'icon' => 'fa-user-plus',     'label' => 'Add user'],
@@ -41,15 +44,35 @@ $groups = [
   </div>
 </div>
 
+<?php
+$unreadMessagesNav = 0;
+try {
+    $pdoNav = Database::getConnection();
+    if ($pdoNav) {
+        $unreadMessagesNav = (int)$pdoNav->query("SELECT COUNT(*) FROM contact_messages WHERE status = 'unread'")->fetchColumn();
+    }
+} catch (Throwable $e) {
+    $unreadMessagesNav = 0;
+}
+?>
 <?php foreach ($groups as $groupLabel => $links): ?>
   <div class="admin-rail__group">
     <p><?= htmlspecialchars($groupLabel) ?></p>
     <nav aria-label="<?= htmlspecialchars($groupLabel) ?>">
       <?php foreach ($links as $link): ?>
-        <a class="rail-link<?= isActive($link['page'], $currentPage) ? ' is-active' : '' ?>"
+        <?php
+          $isLinkActive = isActive($link['page'], $currentPage)
+              || ($link['page'] === 'admin-messages' && $currentPage === 'admin-message-detail')
+              || ($link['page'] === 'admin-orders' && $currentPage === 'admin-order-detail');
+        ?>
+        <a class="rail-link<?= $isLinkActive ? ' is-active' : '' ?>"
            href="<?= url($link['page']) ?>"
-           <?= isActive($link['page'], $currentPage) ? 'aria-current="page"' : '' ?>>
-          <i class="fas <?= $link['icon'] ?>" aria-hidden="true"></i><?= htmlspecialchars($link['label']) ?>
+           <?= $isLinkActive ? 'aria-current="page"' : '' ?>>
+          <i class="fas <?= $link['icon'] ?>" aria-hidden="true"></i>
+          <span><?= htmlspecialchars($link['label']) ?></span>
+          <?php if ($link['page'] === 'admin-messages' && $unreadMessagesNav > 0): ?>
+            <span class="ms-auto badge rounded-pill" style="background:var(--amber,#E67834);color:#fff;font-size:.66rem;"><?= $unreadMessagesNav ?></span>
+          <?php endif; ?>
         </a>
       <?php endforeach; ?>
     </nav>

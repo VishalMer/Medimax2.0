@@ -6,6 +6,7 @@ $shortcuts = [
     ['page' => 'admin-add-product',     'icon' => 'fa-circle-plus',   'label' => 'Add a product',    'hint' => 'Put new stock on the shelf'],
     ['page' => 'admin-discounts',       'icon' => 'fa-ticket',        'label' => 'Discounts',        'hint' => 'Manage active coupons'],
     ['page' => 'admin-orders',          'icon' => 'fa-truck-fast',    'label' => 'Orders',           'hint' => 'Mark payment and delivery'],
+    ['page' => 'admin-messages',        'icon' => 'fa-envelope',      'label' => 'Messages',         'hint' => 'Reply to customer inquiries'],
     ['page' => 'admin-users',           'icon' => 'fa-address-book',  'label' => 'Users list',       'hint' => 'Roles and contact details'],
     ['page' => 'admin-add-user',        'icon' => 'fa-user-plus',     'label' => 'Add a user',       'hint' => 'Invite staff or a customer'],
     ['page' => 'admin-update-profile',  'icon' => 'fa-id-card',       'label' => 'Update profile',   'hint' => 'Your name, email, photo'],

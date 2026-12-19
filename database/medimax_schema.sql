@@ -253,11 +253,16 @@ CREATE TABLE IF NOT EXISTS `contact_messages` (
   `subject` varchar(150) DEFAULT NULL COMMENT 'Inquiry title or related order #',
   `message` text NOT NULL COMMENT 'Full inquiry message body',
   `status` enum('unread','read','replied','closed') NOT NULL DEFAULT 'unread',
+  `admin_reply` text DEFAULT NULL COMMENT 'Reply sent by admin or pharmacist',
+  `replied_by` int(10) unsigned DEFAULT NULL COMMENT 'Admin user ID who replied',
+  `replied_at` timestamp NULL DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_contact_status` (`status`),
-  KEY `idx_contact_created_at` (`created_at`)
+  KEY `idx_contact_created_at` (`created_at`),
+  KEY `idx_contact_replied_by` (`replied_by`),
+  CONSTRAINT `contact_messages_ibfk_1` FOREIGN KEY (`replied_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Contact form submissions and support tickets';
 
 -- ========================================================
