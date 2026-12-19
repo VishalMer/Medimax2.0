@@ -18,15 +18,18 @@
       <input class="mm-input" type="email" id="email" name="email" required placeholder="priya@example.com" autocomplete="email">
     </div>
 
+    <?php $actorRole = strtolower(trim((string)($adminUser['role'] ?? 'admin'))); ?>
     <div class="mm-field">
       <label for="role">Role</label>
       <select class="mm-input" id="role" name="role" required>
         <option value="customer" selected>Customer (Storefront shop access)</option>
-        <option value="admin">Administrator (Console management access)</option>
-        <option value="owner">Owner (Full system &amp; roles access)</option>
+        <?php if ($actorRole === 'owner'): ?>
+          <option value="admin">Administrator (Console management access)</option>
+          <option value="owner">Owner (Full system &amp; roles access)</option>
+        <?php endif; ?>
       </select>
       <p class="mb-0 mt-2" style="font-size:.76rem;color:var(--ink-40)">
-        Customers see the shop only. Admins reach this console. Owners can change roles.
+        <?= $actorRole === 'owner' ? 'Customers see the shop only. Admins reach this console. Owners can manage Admins and roles.' : 'Only the Owner can create Administrator or Owner accounts.' ?>
       </p>
     </div>
 

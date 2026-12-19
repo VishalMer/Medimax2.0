@@ -29,6 +29,11 @@ if (!defined('DB_CHARSET')) define('DB_CHARSET', env('DB_CHARSET', 'utf8mb4'));
 // Load Mailer helper (PHPMailer & SMTP settings)
 require_once APP_PATH . '/core/mailer.php';
 
+// Razorpay payment gateway configuration
+if (!defined('RAZORPAY_KEY_ID'))     define('RAZORPAY_KEY_ID', trim((string)env('RAZORPAY_KEY_ID', '')));
+if (!defined('RAZORPAY_KEY_SECRET')) define('RAZORPAY_KEY_SECRET', trim((string)env('RAZORPAY_KEY_SECRET', '')));
+if (!defined('RAZORPAY_CURRENCY'))   define('RAZORPAY_CURRENCY', strtoupper(trim((string)env('RAZORPAY_CURRENCY', 'INR'))) ?: 'INR');
+
 // Asset helper function with automatic subfolder resolution for images
 function asset($path) {
     $cleanPath = ltrim($path, '/');

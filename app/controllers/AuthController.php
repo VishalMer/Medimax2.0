@@ -1253,6 +1253,32 @@ class AuthController extends Controller {
         }
 
         $pdo = Database::getConnection();
+        $role = strtolower(trim((string)($_SESSION['user']['role'] ?? 'customer')));
+        if ($pdo) {
+            try {
+                $rStmt = $pdo->prepare("SELECT role FROM users WHERE id = :id LIMIT 1");
+                $rStmt->execute([':id' => (int)$currentUserId]);
+                $dbRole = $rStmt->fetchColumn();
+                if ($dbRole) {
+                    $role = strtolower(trim((string)$dbRole));
+                }
+            } catch (PDOException $e) {
+                error_log("Profile role lookup error: " . $e->getMessage());
+            }
+        }
+
+        if ($role === 'owner') {
+            $_SESSION['flash_error'] = 'Owner account cannot be deactivated.';
+            header('Location: ' . url());
+            exit;
+        }
+
+        if ($role === 'admin') {
+            $_SESSION['flash_error'] = 'Administrator accounts can only be deactivated by the Owner.';
+            header('Location: ' . url());
+            exit;
+        }
+
         if ($pdo) {
             try {
                 $stmt = $pdo->prepare("UPDATE users SET is_active = 0, status = 'inactive', updated_at = NOW() WHERE id = :id");

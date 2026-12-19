@@ -309,26 +309,46 @@ class WishlistController extends Controller {
             session_start();
         }
 
-        $targetId = (int)($_POST['id'] ?? $_GET['id'] ?? $_POST['product_id'] ?? $_GET['product_id'] ?? 0);
-        $userId = $_SESSION['user']['id'] ?? null;
+        $wishlistId = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
+        $productId  = (int)($_POST['product_id'] ?? $_GET['product_id'] ?? 0);
+        $userId     = $_SESSION['user']['id'] ?? null;
+        $dbError    = false;
 
-        if ($targetId > 0) {
+        if ($wishlistId > 0 || $productId > 0) {
             if (!empty($userId)) {
                 $pdo = Database::getConnection();
                 if ($pdo) {
                     try {
-                        $stmt = $pdo->prepare("DELETE FROM wishlist WHERE user_id = :uid AND (id = :id OR product_id = :id)");
-                        $stmt->execute([':uid' => (int)$userId, ':id' => $targetId]);
+                        $uid = (int)$userId;
+                        if ($wishlistId > 0 && $productId > 0) {
+                            $stmt = $pdo->prepare("DELETE FROM wishlist WHERE user_id = :uid AND id = :wid AND product_id = :pid");
+                            $stmt->execute([':uid' => $uid, ':wid' => $wishlistId, ':pid' => $productId]);
+                            if ($stmt->rowCount() === 0) {
+                                $stmt = $pdo->prepare("DELETE FROM wishlist WHERE user_id = :uid AND product_id = :pid");
+                                $stmt->execute([':uid' => $uid, ':pid' => $productId]);
+                            }
+                        } elseif ($productId > 0) {
+                            $stmt = $pdo->prepare("DELETE FROM wishlist WHERE user_id = :uid AND product_id = :pid");
+                            $stmt->execute([':uid' => $uid, ':pid' => $productId]);
+                        } else {
+                            // Use distinct placeholders (:wid, :pid) because native prepared statements cannot reuse a named parameter.
+                            $stmt = $pdo->prepare("DELETE FROM wishlist WHERE user_id = :uid AND (id = :wid OR product_id = :pid)");
+                            $stmt->execute([':uid' => $uid, ':wid' => $wishlistId, ':pid' => $wishlistId]);
+                        }
                     } catch (PDOException $e) {
+                        $dbError = true;
                         error_log("WishlistController remove error: " . $e->getMessage());
                     }
+                } else {
+                    $dbError = true;
                 }
             }
 
-            // Also check session wishlist array
+            // Also sync session wishlist array if present
             if (!empty($_SESSION['wishlist']) && is_array($_SESSION['wishlist'])) {
-                $_SESSION['wishlist'] = array_values(array_filter($_SESSION['wishlist'], function ($pid) use ($targetId) {
-                    return (int)$pid !== $targetId;
+                $sessionTarget = $productId > 0 ? $productId : $wishlistId;
+                $_SESSION['wishlist'] = array_values(array_filter($_SESSION['wishlist'], function ($pid) use ($sessionTarget) {
+                    return (int)$pid !== $sessionTarget;
                 }));
             }
         }
@@ -337,6 +357,14 @@ class WishlistController extends Controller {
         $newCount = self::getCount();
 
         if ($this->isAjax()) {
+            if ($dbError) {
+                $this->jsonResponse([
+                    'success' => false,
+                    'count'   => $newCount,
+                    'message' => 'Could not remove item from your wishlist. Please try again.'
+                ], 500);
+            }
+
             $this->jsonResponse([
                 'success'     => true,
                 'action'      => 'removed',
@@ -346,7 +374,11 @@ class WishlistController extends Controller {
             ]);
         }
 
-        $_SESSION['flash_success'] = 'Item removed from your wishlist.';
+        if ($dbError) {
+            $_SESSION['flash_error'] = 'Could not remove item from your wishlist. Please try again.';
+        } else {
+            $_SESSION['flash_success'] = 'Item removed from your wishlist.';
+        }
         header('Location: ' . url('wishlist'));
         exit;
     }

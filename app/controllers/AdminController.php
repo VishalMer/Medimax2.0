@@ -700,11 +700,46 @@ class AdminController extends Controller {
         ]);
     }
 
+    /**
+     * Check whether the current admin/owner is permitted to change a target user's active status.
+     *
+     * Rules:
+     * - Owner accounts can never be deactivated.
+     * - Administrator accounts can only be deactivated/activated by an Owner.
+     * - Administrators can only deactivate/activate Customer accounts.
+     *
+     * @return array{allowed: bool, reason: string}
+     */
+    private function canManageTargetAccountStatus(string $actorRole, string $targetRole, int $newStatus): array {
+        $actor  = strtolower(trim($actorRole));
+        $target = strtolower(trim($targetRole));
+
+        if ($target === 'owner') {
+            if ($newStatus === 0) {
+                return ['allowed' => false, 'reason' => 'Owner account cannot be deactivated.'];
+            }
+            if ($actor !== 'owner') {
+                return ['allowed' => false, 'reason' => 'Only the Owner can manage an Owner account.'];
+            }
+        }
+
+        if ($target === 'admin' && $actor !== 'owner') {
+            return ['allowed' => false, 'reason' => 'Administrator accounts can only be deactivated by the Owner.'];
+        }
+
+        if ($actor !== 'owner' && $target !== 'customer') {
+            return ['allowed' => false, 'reason' => 'Administrators can only deactivate customer accounts.'];
+        }
+
+        return ['allowed' => true, 'reason' => ''];
+    }
+
     public function addUser() {
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
         }
         $pdo = Database::getConnection();
+        $actorRole = strtolower(trim((string)($this->adminUser['role'] ?? 'admin')));
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $name     = trim($_POST['name'] ?? '');
@@ -714,6 +749,12 @@ class AdminController extends Controller {
 
             if (!in_array($role, ['customer', 'admin', 'owner'], true)) {
                 $role = 'customer';
+            }
+
+            if ($actorRole !== 'owner' && $role !== 'customer') {
+                $_SESSION['flash_error'] = 'Only the Owner can create Administrator or Owner accounts.';
+                header('Location: ' . url('admin-add-user'));
+                exit;
             }
 
             if (empty($name) || strlen($name) < 2) {
@@ -800,6 +841,36 @@ class AdminController extends Controller {
         }
         $pdo = Database::getConnection();
         $id = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
+        $actorRole = strtolower(trim((string)($this->adminUser['role'] ?? 'admin')));
+
+        $user = null;
+        if ($pdo && $id > 0) {
+            try {
+                $stmt = $pdo->prepare("SELECT id, username, name, email, role, image, status, is_active FROM users WHERE id = :id LIMIT 1");
+                $stmt->execute([':id' => $id]);
+                $user = $stmt->fetch();
+            } catch (PDOException $e) {
+                error_log("Fetch user error: " . $e->getMessage());
+            }
+        }
+
+        if (!$user) {
+            $_SESSION['flash_error'] = 'User not found.';
+            header('Location: ' . url('admin-users'));
+            exit;
+        }
+
+        $targetCurrentRole = strtolower(trim((string)($user['role'] ?? 'customer')));
+        if ($targetCurrentRole === 'owner' && $actorRole !== 'owner') {
+            $_SESSION['flash_error'] = 'Only the Owner can edit an Owner account.';
+            header('Location: ' . url('admin-users'));
+            exit;
+        }
+        if ($targetCurrentRole === 'admin' && $actorRole !== 'owner') {
+            $_SESSION['flash_error'] = 'Only the Owner can edit Administrator accounts.';
+            header('Location: ' . url('admin-users'));
+            exit;
+        }
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && $id > 0) {
             $name  = trim($_POST['name'] ?? '');
@@ -808,6 +879,18 @@ class AdminController extends Controller {
 
             if (!in_array($role, ['customer', 'admin', 'owner'], true)) {
                 $role = 'customer';
+            }
+
+            if ($actorRole !== 'owner' && $role !== 'customer') {
+                $_SESSION['flash_error'] = 'Only the Owner can assign Administrator or Owner roles.';
+                header('Location: ' . url('admin-edit-user') . '&id=' . $id);
+                exit;
+            }
+
+            if ($targetCurrentRole === 'owner' && $role !== 'owner') {
+                $_SESSION['flash_error'] = 'Owner role cannot be removed from an Owner account.';
+                header('Location: ' . url('admin-edit-user') . '&id=' . $id);
+                exit;
             }
 
             if (empty($name) || strlen($name) < 2) {
@@ -866,23 +949,6 @@ class AdminController extends Controller {
                     exit;
                 }
             }
-        }
-
-        $user = null;
-        if ($pdo && $id > 0) {
-            try {
-                $stmt = $pdo->prepare("SELECT id, username, name, email, role, image, status, is_active FROM users WHERE id = :id LIMIT 1");
-                $stmt->execute([':id' => $id]);
-                $user = $stmt->fetch();
-            } catch (PDOException $e) {
-                error_log("Fetch user error: " . $e->getMessage());
-            }
-        }
-
-        if (!$user) {
-            $_SESSION['flash_error'] = 'User not found.';
-            header('Location: ' . url('admin-users'));
-            exit;
         }
 
         $this->view('pages/admin/edit_user', [
@@ -1445,21 +1511,27 @@ class AdminController extends Controller {
 
                 if ($search !== '') {
                     $like = '%' . $search . '%';
-                    $where[] = "(code LIKE :q1 OR title LIKE :q2 OR description LIKE :q3)";
+                    $where[] = "(c.code LIKE :q1 OR c.title LIKE :q2 OR c.description LIKE :q3 OR cat.name LIKE :q4)";
                     $params[':q1'] = $like;
                     $params[':q2'] = $like;
                     $params[':q3'] = $like;
+                    $params[':q4'] = $like;
                 }
 
                 if ($filter === 'active') {
-                    $where[] = "(is_active = 1 AND (expiry_date IS NULL OR expiry_date >= CURDATE()))";
+                    $where[] = "(c.is_active = 1 AND (c.expiry_date IS NULL OR c.expiry_date >= CURDATE()))";
                 } elseif ($filter === 'scheduled' || $filter === 'inactive') {
-                    $where[] = "(is_active = 0 OR (expiry_date IS NOT NULL AND expiry_date < CURDATE()))";
+                    $where[] = "(c.is_active = 0 OR (c.expiry_date IS NOT NULL AND c.expiry_date < CURDATE()))";
                 }
 
                 $whereSql = !empty($where) ? ('WHERE ' . implode(' AND ', $where)) : '';
 
-                $countStmt = $pdo->prepare("SELECT COUNT(*) FROM coupons {$whereSql}");
+                $countStmt = $pdo->prepare("
+                    SELECT COUNT(*)
+                    FROM coupons c
+                    LEFT JOIN categories cat ON c.applicable_category_id = cat.id
+                    {$whereSql}
+                ");
                 $this->bindQueryParams($countStmt, $params);
                 $countStmt->execute();
                 $filteredTotal = (int)$countStmt->fetchColumn();
@@ -1467,13 +1539,17 @@ class AdminController extends Controller {
                 $pagination = $this->buildPaginationMeta($reqPage, $perPage, $filteredTotal);
 
                 $stmt = $pdo->prepare("
-                    SELECT id, code, title, description, discount_type as discountType, discount_value as discountValue, 
-                           minimum_order_value as minimumOrderValue, maximum_discount as maximumDiscount, 
-                           expiry_date as expiryDate, is_active as isActive, used_count as usedCount,
-                           usage_limit as usageLimit
-                    FROM coupons
+                    SELECT c.id, c.code, c.title, c.description, c.discount_type as discountType, c.discount_value as discountValue, 
+                           c.minimum_order_value as minimumOrderValue, c.maximum_discount as maximumDiscount, 
+                           c.applicable_category_id as applicableCategoryId,
+                           COALESCE(cat.name, 'All Products') as applicableCategoryName,
+                           c.expiry_date as expiryDate, c.is_active as isActive, c.used_count as usedCount,
+                           c.usage_limit as usageLimit,
+                           (SELECT COALESCE(SUM(cr.discount_amount), 0) FROM coupon_redemptions cr WHERE cr.coupon_id = c.id) AS totalDiscountGiven
+                    FROM coupons c
+                    LEFT JOIN categories cat ON c.applicable_category_id = cat.id
                     {$whereSql}
-                    ORDER BY id ASC
+                    ORDER BY c.id ASC
                     LIMIT :limit OFFSET :offset
                 ");
                 $this->bindQueryParams($stmt, $params);
@@ -1488,11 +1564,11 @@ class AdminController extends Controller {
 
         if ($summary['total_all'] === 0 && empty($coupons) && $search === '' && $filter === 'all') {
             $fallback = [
-                ['id' => 1, 'code' => 'MEDI10', 'title' => '10% OFF', 'description' => 'Get 10% off on your order', 'discountType' => 'percentage', 'discountValue' => 10, 'minimumOrderValue' => 499, 'maximumDiscount' => 100, 'applicableCategory' => 'All', 'expiryDate' => '2028-12-31', 'usageLimit' => 100, 'usedCount' => 0, 'isActive' => 1],
-                ['id' => 2, 'code' => 'MEDI20', 'title' => '20% OFF', 'description' => 'Get 20% off on your order', 'discountType' => 'percentage', 'discountValue' => 20, 'minimumOrderValue' => 999, 'maximumDiscount' => 300, 'applicableCategory' => 'All', 'expiryDate' => '2028-12-31', 'usageLimit' => 50, 'usedCount' => 0, 'isActive' => 1],
-                ['id' => 3, 'code' => 'SAVE50', 'title' => '₹50 OFF', 'description' => 'Flat ₹50 off', 'discountType' => 'fixed', 'discountValue' => 50, 'minimumOrderValue' => 499, 'maximumDiscount' => null, 'applicableCategory' => 'All', 'expiryDate' => '2028-12-31', 'usageLimit' => 200, 'usedCount' => 0, 'isActive' => 1],
-                ['id' => 4, 'code' => 'HEALTH15', 'title' => '15% OFF', 'description' => '15% off on healthcare', 'discountType' => 'percentage', 'discountValue' => 15, 'minimumOrderValue' => 799, 'maximumDiscount' => 200, 'applicableCategory' => 'First Aid', 'expiryDate' => '2028-12-31', 'usageLimit' => 100, 'usedCount' => 0, 'isActive' => 1],
-                ['id' => 5, 'code' => 'WELCOME100', 'title' => '₹100 OFF', 'description' => 'Welcome discount', 'discountType' => 'fixed', 'discountValue' => 100, 'minimumOrderValue' => 999, 'maximumDiscount' => null, 'applicableCategory' => 'All', 'expiryDate' => '2028-12-31', 'usageLimit' => 10, 'usedCount' => 0, 'isActive' => 1],
+                ['id' => 1, 'code' => 'MEDI10', 'title' => '10% OFF', 'description' => 'Get 10% off on your order', 'discountType' => 'percentage', 'discountValue' => 10, 'minimumOrderValue' => 499, 'maximumDiscount' => 100, 'applicableCategoryId' => null, 'applicableCategoryName' => 'All Products', 'expiryDate' => '2028-12-31', 'usageLimit' => 100, 'usedCount' => 0, 'totalDiscountGiven' => 0, 'isActive' => 1],
+                ['id' => 2, 'code' => 'MEDI20', 'title' => '20% OFF', 'description' => 'Get 20% off on your order', 'discountType' => 'percentage', 'discountValue' => 20, 'minimumOrderValue' => 999, 'maximumDiscount' => 300, 'applicableCategoryId' => null, 'applicableCategoryName' => 'All Products', 'expiryDate' => '2028-12-31', 'usageLimit' => 50, 'usedCount' => 0, 'totalDiscountGiven' => 0, 'isActive' => 1],
+                ['id' => 3, 'code' => 'SAVE50', 'title' => '₹50 OFF', 'description' => 'Flat ₹50 off', 'discountType' => 'fixed', 'discountValue' => 50, 'minimumOrderValue' => 499, 'maximumDiscount' => null, 'applicableCategoryId' => null, 'applicableCategoryName' => 'All Products', 'expiryDate' => '2028-12-31', 'usageLimit' => 200, 'usedCount' => 0, 'totalDiscountGiven' => 0, 'isActive' => 1],
+                ['id' => 4, 'code' => 'HEALTH15', 'title' => '15% OFF', 'description' => '15% off on healthcare', 'discountType' => 'percentage', 'discountValue' => 15, 'minimumOrderValue' => 799, 'maximumDiscount' => 200, 'applicableCategoryId' => null, 'applicableCategoryName' => 'All Products', 'expiryDate' => '2028-12-31', 'usageLimit' => 100, 'usedCount' => 0, 'totalDiscountGiven' => 0, 'isActive' => 1],
+                ['id' => 5, 'code' => 'WELCOME100', 'title' => '₹100 OFF', 'description' => 'Welcome discount', 'discountType' => 'fixed', 'discountValue' => 100, 'minimumOrderValue' => 999, 'maximumDiscount' => null, 'applicableCategoryId' => null, 'applicableCategoryName' => 'All Products', 'expiryDate' => '2028-12-31', 'usageLimit' => 10, 'usedCount' => 0, 'totalDiscountGiven' => 0, 'isActive' => 1],
             ];
             $summary = ['total_all' => count($fallback), 'active_all' => count($fallback), 'scheduled_all' => 0];
             $pagination = $this->buildPaginationMeta($reqPage, $perPage, count($fallback));
@@ -1513,52 +1589,155 @@ class AdminController extends Controller {
         ]);
     }
 
+    /**
+     * Fetch active product categories for discount scoping forms
+     */
+    private function getCategoriesForDiscount(?PDO $pdo): array {
+        if (!$pdo) {
+            return [];
+        }
+        try {
+            return $pdo->query("SELECT id, name FROM categories ORDER BY name ASC")->fetchAll() ?: [];
+        } catch (PDOException $e) {
+            error_log("getCategoriesForDiscount error: " . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * Parse and validate discount form payload
+     *
+     * @return array{ok: bool, data: array, error: string}
+     */
+    private function parseDiscountInput(): array {
+        $code        = strtoupper(trim((string)($_POST['code'] ?? '')));
+        $title       = trim((string)($_POST['title'] ?? ''));
+        $description = trim((string)($_POST['description'] ?? ''));
+        $type        = in_array($_POST['discountType'] ?? '', ['percentage', 'fixed'], true) ? $_POST['discountType'] : 'percentage';
+        $val         = (float)($_POST['discountValue'] ?? 0);
+        $minOrder    = max(0.0, (float)($_POST['minimumOrderValue'] ?? 0));
+        $maxDiscRaw  = trim((string)($_POST['maximumDiscount'] ?? ''));
+        $maxDisc     = ($type === 'percentage' && $maxDiscRaw !== '' && (float)$maxDiscRaw > 0) ? round((float)$maxDiscRaw, 2) : null;
+        $catRaw      = trim((string)($_POST['applicableCategoryId'] ?? ''));
+        $catId       = ($catRaw !== '' && (int)$catRaw > 0) ? (int)$catRaw : null;
+        $limitRaw    = trim((string)($_POST['usageLimit'] ?? ''));
+        $usageLimit  = ($limitRaw !== '' && (int)$limitRaw > 0) ? (int)$limitRaw : null;
+        $expiry      = trim((string)($_POST['expiryDate'] ?? ''));
+        $isActive    = isset($_POST['isActive']) ? 1 : 0;
+
+        if (!preg_match('/^[A-Z0-9_-]{3,50}$/', $code)) {
+            return ['ok' => false, 'data' => [], 'error' => 'Coupon code must be 3–50 characters (letters, numbers, - or _).'];
+        }
+        if ($title === '' || mb_strlen($title) > 150) {
+            return ['ok' => false, 'data' => [], 'error' => 'Please enter a valid discount title (up to 150 characters).'];
+        }
+        if ($val <= 0) {
+            return ['ok' => false, 'data' => [], 'error' => 'Discount value must be greater than zero.'];
+        }
+        if ($type === 'percentage' && $val > 100) {
+            return ['ok' => false, 'data' => [], 'error' => 'Percentage discount cannot exceed 100%.'];
+        }
+        if ($expiry === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $expiry)) {
+            return ['ok' => false, 'data' => [], 'error' => 'Please enter a valid expiry date (YYYY-MM-DD).'];
+        }
+        if ($description === '') {
+            $description = $title . ' - ' . ($type === 'percentage' ? $val . '% off' : '₹' . number_format($val, 2) . ' off');
+        }
+
+        return [
+            'ok'    => true,
+            'error' => '',
+            'data'  => [
+                'code'                   => $code,
+                'title'                  => $title,
+                'description'            => mb_substr($description, 0, 255),
+                'discount_type'          => $type,
+                'discount_value'         => round($val, 2),
+                'minimum_order_value'    => round($minOrder, 2),
+                'maximum_discount'       => $maxDisc,
+                'applicable_category_id' => $catId,
+                'usage_limit'            => $usageLimit,
+                'expiry_date'            => $expiry,
+                'is_active'              => $isActive,
+            ]
+        ];
+    }
+
     public function addDiscount() {
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
         }
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $code = strtoupper(trim($_POST['code'] ?? ''));
-            $title = trim($_POST['title'] ?? '');
-            $type = $_POST['discountType'] ?? 'percentage';
-            $val = (float)($_POST['discountValue'] ?? 0);
-            $minOrder = (float)($_POST['minimumOrderValue'] ?? 0);
-            $maxDisc = !empty($_POST['maximumDiscount']) ? (float)$_POST['maximumDiscount'] : null;
-            $expiry = !empty($_POST['expiryDate']) ? $_POST['expiryDate'] : date('Y-m-d', strtotime('+30 days'));
-            $isActive = isset($_POST['isActive']) ? 1 : 0;
+        $pdo = Database::getConnection();
 
-            if (!empty($code) && !empty($title) && $val > 0) {
-                $pdo = Database::getConnection();
-                if ($pdo) {
-                    try {
-                        $stmt = $pdo->prepare("
-                            INSERT INTO coupons (code, title, description, discount_type, discount_value, minimum_order_value, maximum_discount, expiry_date, is_active)
-                            VALUES (:code, :title, :desc, :dtype, :dval, :minord, :maxdisc, :expiry, :active)
-                        ");
-                        $stmt->execute([
-                            ':code'    => $code,
-                            ':title'   => $title,
-                            ':desc'    => $title . ' - ' . ($type === 'percentage' ? $val . '% off' : '₹' . $val . ' off'),
-                            ':dtype'   => in_array($type, ['percentage', 'fixed']) ? $type : 'percentage',
-                            ':dval'    => $val,
-                            ':minord'  => $minOrder,
-                            ':maxdisc' => $maxDisc,
-                            ':expiry'  => $expiry,
-                            ':active'  => $isActive,
-                        ]);
-                        $_SESSION['flash_success'] = "Discount '{$code}' created successfully!";
-                    } catch (PDOException $e) {
-                        $_SESSION['flash_error'] = "Could not create discount: " . $e->getMessage();
-                    }
-                }
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $parsed = $this->parseDiscountInput();
+            if (!$parsed['ok']) {
+                $_SESSION['discount_old'] = $_POST;
+                $_SESSION['flash_error'] = $parsed['error'];
+                header('Location: ' . url('admin-add-discount'));
+                exit;
             }
-            header('Location: ' . url('admin-discounts'));
-            exit;
+
+            $d = $parsed['data'];
+            if (!$pdo) {
+                $_SESSION['flash_error'] = 'Database connection unavailable.';
+                header('Location: ' . url('admin-add-discount'));
+                exit;
+            }
+
+            try {
+                $dup = $pdo->prepare("SELECT id FROM coupons WHERE UPPER(code) = :code LIMIT 1");
+                $dup->execute([':code' => $d['code']]);
+                if ($dup->fetch()) {
+                    $_SESSION['discount_old'] = $_POST;
+                    $_SESSION['flash_error'] = "Coupon code '{$d['code']}' already exists. Please use a different code.";
+                    header('Location: ' . url('admin-add-discount'));
+                    exit;
+                }
+
+                $stmt = $pdo->prepare("
+                    INSERT INTO coupons (
+                        code, title, description, discount_type, discount_value,
+                        minimum_order_value, maximum_discount, applicable_category_id,
+                        usage_limit, expiry_date, is_active
+                    ) VALUES (
+                        :code, :title, :desc, :dtype, :dval,
+                        :minord, :maxdisc, :catid,
+                        :ulimit, :expiry, :active
+                    )
+                ");
+                $stmt->execute([
+                    ':code'    => $d['code'],
+                    ':title'   => $d['title'],
+                    ':desc'    => $d['description'],
+                    ':dtype'   => $d['discount_type'],
+                    ':dval'    => $d['discount_value'],
+                    ':minord'  => $d['minimum_order_value'],
+                    ':maxdisc' => $d['maximum_discount'],
+                    ':catid'   => $d['applicable_category_id'],
+                    ':ulimit'  => $d['usage_limit'],
+                    ':expiry'  => $d['expiry_date'],
+                    ':active'  => $d['is_active'],
+                ]);
+                $_SESSION['flash_success'] = "Discount '{$d['code']}' created successfully!";
+                header('Location: ' . url('admin-discounts'));
+                exit;
+            } catch (PDOException $e) {
+                $_SESSION['discount_old'] = $_POST;
+                $_SESSION['flash_error'] = "Could not create discount: " . $e->getMessage();
+                header('Location: ' . url('admin-add-discount'));
+                exit;
+            }
         }
 
+        $oldInput = $_SESSION['discount_old'] ?? [];
+        unset($_SESSION['discount_old']);
+
         $this->view('pages/admin/add_discount', [
-            'adminUser' => $this->adminUser,
-            'pageTitle' => 'Add Discount'
+            'categories' => $this->getCategoriesForDiscount($pdo),
+            'oldInput'   => $oldInput,
+            'adminUser'  => $this->adminUser,
+            'pageTitle'  => 'Add Discount'
         ]);
     }
 
@@ -1570,48 +1749,67 @@ class AdminController extends Controller {
         $pdo = Database::getConnection();
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && $id > 0) {
-            $code = strtoupper(trim($_POST['code'] ?? ''));
-            $title = trim($_POST['title'] ?? '');
-            $type = $_POST['discountType'] ?? 'percentage';
-            $val = (float)($_POST['discountValue'] ?? 0);
-            $minOrder = (float)($_POST['minimumOrderValue'] ?? 0);
-            $maxDisc = !empty($_POST['maximumDiscount']) ? (float)$_POST['maximumDiscount'] : null;
-            $expiry = !empty($_POST['expiryDate']) ? $_POST['expiryDate'] : date('Y-m-d', strtotime('+30 days'));
-            $isActive = isset($_POST['isActive']) ? 1 : 0;
-
-            if (!empty($code) && !empty($title) && $val > 0 && $pdo) {
-                try {
-                    $stmt = $pdo->prepare("
-                        UPDATE coupons SET
-                            code = :code,
-                            title = :title,
-                            discount_type = :dtype,
-                            discount_value = :dval,
-                            minimum_order_value = :minord,
-                            maximum_discount = :maxdisc,
-                            expiry_date = :expiry,
-                            is_active = :active,
-                            updated_at = NOW()
-                        WHERE id = :id
-                    ");
-                    $stmt->execute([
-                        ':code'    => $code,
-                        ':title'   => $title,
-                        ':dtype'   => in_array($type, ['percentage', 'fixed']) ? $type : 'percentage',
-                        ':dval'    => $val,
-                        ':minord'  => $minOrder,
-                        ':maxdisc' => $maxDisc,
-                        ':expiry'  => $expiry,
-                        ':active'  => $isActive,
-                        ':id'      => $id,
-                    ]);
-                    $_SESSION['flash_success'] = "Discount '{$code}' updated successfully!";
-                } catch (PDOException $e) {
-                    $_SESSION['flash_error'] = "Could not update discount: " . $e->getMessage();
-                }
+            $parsed = $this->parseDiscountInput();
+            if (!$parsed['ok']) {
+                $_SESSION['flash_error'] = $parsed['error'];
+                header('Location: ' . url('admin-edit-discount') . '&id=' . $id);
+                exit;
             }
-            header('Location: ' . url('admin-discounts'));
-            exit;
+
+            if (!$pdo) {
+                $_SESSION['flash_error'] = 'Database connection unavailable.';
+                header('Location: ' . url('admin-edit-discount') . '&id=' . $id);
+                exit;
+            }
+
+            $d = $parsed['data'];
+            try {
+                $dup = $pdo->prepare("SELECT id FROM coupons WHERE UPPER(code) = :code AND id != :id LIMIT 1");
+                $dup->execute([':code' => $d['code'], ':id' => $id]);
+                if ($dup->fetch()) {
+                    $_SESSION['flash_error'] = "Another coupon already uses code '{$d['code']}'.";
+                    header('Location: ' . url('admin-edit-discount') . '&id=' . $id);
+                    exit;
+                }
+
+                $stmt = $pdo->prepare("
+                    UPDATE coupons SET
+                        code = :code,
+                        title = :title,
+                        description = :desc,
+                        discount_type = :dtype,
+                        discount_value = :dval,
+                        minimum_order_value = :minord,
+                        maximum_discount = :maxdisc,
+                        applicable_category_id = :catid,
+                        usage_limit = :ulimit,
+                        expiry_date = :expiry,
+                        is_active = :active,
+                        updated_at = NOW()
+                    WHERE id = :id
+                ");
+                $stmt->execute([
+                    ':code'    => $d['code'],
+                    ':title'   => $d['title'],
+                    ':desc'    => $d['description'],
+                    ':dtype'   => $d['discount_type'],
+                    ':dval'    => $d['discount_value'],
+                    ':minord'  => $d['minimum_order_value'],
+                    ':maxdisc' => $d['maximum_discount'],
+                    ':catid'   => $d['applicable_category_id'],
+                    ':ulimit'  => $d['usage_limit'],
+                    ':expiry'  => $d['expiry_date'],
+                    ':active'  => $d['is_active'],
+                    ':id'      => $id,
+                ]);
+                $_SESSION['flash_success'] = "Discount '{$d['code']}' updated successfully!";
+                header('Location: ' . url('admin-discounts'));
+                exit;
+            } catch (PDOException $e) {
+                $_SESSION['flash_error'] = "Could not update discount: " . $e->getMessage();
+                header('Location: ' . url('admin-edit-discount') . '&id=' . $id);
+                exit;
+            }
         }
 
         $coupon = null;
@@ -1619,6 +1817,7 @@ class AdminController extends Controller {
             $stmt = $pdo->prepare("
                 SELECT id, code, title, description, discount_type as discountType, discount_value as discountValue, 
                        minimum_order_value as minimumOrderValue, maximum_discount as maximumDiscount, 
+                       applicable_category_id as applicableCategoryId,
                        expiry_date as expiryDate, is_active as isActive, used_count as usedCount,
                        usage_limit as usageLimit
                 FROM coupons WHERE id = :id
@@ -1628,25 +1827,15 @@ class AdminController extends Controller {
         }
 
         if (!$coupon) {
-            $coupon = [
-                'id' => $id,
-                'code' => 'MEDI10',
-                'title' => '10% OFF',
-                'description' => 'Get 10% off on your order',
-                'discountType' => 'percentage',
-                'discountValue' => 10,
-                'minimumOrderValue' => 499,
-                'maximumDiscount' => 100,
-                'applicableCategory' => 'All',
-                'expiryDate' => '2028-12-31',
-                'usageLimit' => 100,
-                'isActive' => 1
-            ];
+            $_SESSION['flash_error'] = 'Discount coupon not found.';
+            header('Location: ' . url('admin-discounts'));
+            exit;
         }
         $this->view('pages/admin/edit_discount', [
-            'coupon' => $coupon,
-            'adminUser' => $this->adminUser,
-            'pageTitle' => 'Edit Discount'
+            'coupon'     => $coupon,
+            'categories' => $this->getCategoriesForDiscount($pdo),
+            'adminUser'  => $this->adminUser,
+            'pageTitle'  => 'Edit Discount'
         ]);
     }
 
@@ -1677,22 +1866,51 @@ class AdminController extends Controller {
         $message = '';
 
         if ($type === 'user') {
-            $stmt = $pdo->prepare("SELECT is_active, status, name FROM users WHERE id = :id");
+            $stmt = $pdo->prepare("SELECT id, is_active, status, name, role FROM users WHERE id = :id LIMIT 1");
             $stmt->execute([':id' => $id]);
             $user = $stmt->fetch();
-            if ($user) {
-                if ($action === 'deactivate') {
-                    $newStatus = 0;
-                } elseif ($action === 'activate') {
-                    $newStatus = 1;
-                } else {
-                    $newStatus = ((int)$user['is_active'] === 1) ? 0 : 1;
+            if (!$user) {
+                $errMsg = 'User not found.';
+                if ($isAjax) {
+                    http_response_code(404);
+                    header('Content-Type: application/json');
+                    echo json_encode(['success' => false, 'message' => $errMsg]);
+                    exit;
                 }
-                $statusEnum = $newStatus ? 'active' : 'inactive';
-                $upd = $pdo->prepare("UPDATE users SET is_active = :active, status = :status, updated_at = NOW() WHERE id = :id");
-                $upd->execute([':active' => $newStatus, ':status' => $statusEnum, ':id' => $id]);
-                $message = "User '{$user['name']}' is now " . ($newStatus ? 'Active' : 'Inactive') . '.';
+                $_SESSION['flash_error'] = $errMsg;
+                header('Location: ' . ($_SERVER['HTTP_REFERER'] ?? url('admin-users')));
+                exit;
             }
+
+            if ($action === 'deactivate') {
+                $newStatus = 0;
+            } elseif ($action === 'activate') {
+                $newStatus = 1;
+            } else {
+                $newStatus = ((int)$user['is_active'] === 1) ? 0 : 1;
+            }
+
+            $perm = $this->canManageTargetAccountStatus(
+                (string)($this->adminUser['role'] ?? ''),
+                (string)($user['role'] ?? 'customer'),
+                $newStatus
+            );
+            if (!$perm['allowed']) {
+                if ($isAjax) {
+                    http_response_code(403);
+                    header('Content-Type: application/json');
+                    echo json_encode(['success' => false, 'message' => $perm['reason']]);
+                    exit;
+                }
+                $_SESSION['flash_error'] = $perm['reason'];
+                header('Location: ' . ($_SERVER['HTTP_REFERER'] ?? url('admin-users')));
+                exit;
+            }
+
+            $statusEnum = $newStatus ? 'active' : 'inactive';
+            $upd = $pdo->prepare("UPDATE users SET is_active = :active, status = :status, updated_at = NOW() WHERE id = :id");
+            $upd->execute([':active' => $newStatus, ':status' => $statusEnum, ':id' => $id]);
+            $message = "User '{$user['name']}' is now " . ($newStatus ? 'Active' : 'Inactive') . '.';
         } elseif ($type === 'product') {
             $stmt = $pdo->prepare("SELECT is_active, name FROM products WHERE id = :id");
             $stmt->execute([':id' => $id]);

@@ -34,9 +34,11 @@ $valPincode = $oldInput['shipping_pincode']       ?? ($defaultAddr['pincode']   
 $valNotes   = $oldInput['order_notes']            ?? '';
 $valAddrType= $oldInput['address_type']           ?? ($defaultAddr['address_type']  ?? 'Home');
 $valSaveAddr= isset($oldInput['save_address']) ? ($oldInput['save_address'] === '1') : empty($savedAddresses);
-$valPayMethod = strtoupper($oldInput['payment_method'] ?? 'UPI');
-if (!in_array($valPayMethod, ['UPI', 'CARD', 'NETBANK', 'COD'], true)) {
-    $valPayMethod = 'UPI';
+$razorpayConfigured = !empty($razorpayConfigured);
+$defaultPayMethod   = $razorpayConfigured ? 'RAZORPAY' : 'COD';
+$valPayMethod = strtoupper($oldInput['payment_method'] ?? $defaultPayMethod);
+if (!in_array($valPayMethod, ['RAZORPAY', 'COD'], true)) {
+    $valPayMethod = $defaultPayMethod;
 }
 
 $indianStates = [
@@ -267,108 +269,65 @@ $indianStates = [
 
           <!-- Payment Method -->
           <div class="mm-card mb-4 shadow-sm" style="border: none; border-radius: 12px; overflow: hidden;">
-            <div class="p-3 text-white d-flex align-items-center gap-2" style="background-color: var(--navy, #26547C);">
-              <i class="fas fa-credit-card text-white"></i>
-              <h4 class="mb-0 fs-5 fw-bold text-white" style="color: #ffffff !important;">2. Payment Method</h4>
+            <div class="p-3 text-white d-flex align-items-center justify-content-between gap-2" style="background-color: var(--navy, #26547C);">
+              <div class="d-flex align-items-center gap-2">
+                <i class="fas fa-credit-card text-white"></i>
+                <h4 class="mb-0 fs-5 fw-bold text-white" style="color: #ffffff !important;">2. Payment Method</h4>
+              </div>
+              <span class="badge bg-white text-dark fw-semibold" style="font-size: .72rem;">
+                <i class="fas fa-shield-halved text-success me-1"></i>256-bit SSL
+              </span>
             </div>
             
             <div class="p-0">
+              <div id="checkoutPayError" class="alert alert-danger m-3 mb-0 d-none" role="alert"></div>
+
               <div class="accordion" id="paymentAccordion">
                 
-                <!-- UPI -->
+                <!-- Online Payment via Razorpay (UPI, Cards, NetBanking, Wallets) -->
                 <div class="accordion-item border-0 border-bottom">
                   <h2 class="accordion-header">
-                    <button class="accordion-button bg-transparent shadow-none <?= $valPayMethod === 'UPI' ? '' : 'collapsed' ?>" type="button" data-bs-toggle="collapse" data-bs-target="#payUPI" aria-expanded="<?= $valPayMethod === 'UPI' ? 'true' : 'false' ?>" onclick="selectPayment('UPI')">
-                      <div class="d-flex align-items-center gap-3">
-                        <input class="form-check-input mt-0" type="radio" name="paymentMethodRadio" id="radioUPI" value="UPI" <?= $valPayMethod === 'UPI' ? 'checked' : '' ?>>
-                        <i class="fas fa-qrcode fs-4" style="color: var(--navy, #26547C)"></i>
-                        <div>
-                          <span class="fw-bold d-block">UPI Options</span>
-                          <small class="text-muted">Pay via Google Pay, PhonePe, Paytm, etc.</small>
+                    <button class="accordion-button bg-transparent shadow-none <?= $valPayMethod === 'RAZORPAY' ? '' : 'collapsed' ?>" type="button" data-bs-toggle="collapse" data-bs-target="#payRAZORPAY" aria-expanded="<?= $valPayMethod === 'RAZORPAY' ? 'true' : 'false' ?>" onclick="selectPayment('RAZORPAY')">
+                      <div class="d-flex align-items-center gap-3 w-100 pe-2">
+                        <input class="form-check-input mt-0" type="radio" name="paymentMethodRadio" id="radioRAZORPAY" value="RAZORPAY" <?= $valPayMethod === 'RAZORPAY' ? 'checked' : '' ?>>
+                        <i class="fas fa-bolt fs-4" style="color: var(--navy, #26547C)"></i>
+                        <div class="flex-grow-1">
+                          <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span class="fw-bold">Pay Online (Razorpay)</span>
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: .68rem;">UPI &middot; Cards &middot; NetBanking</span>
+                          </div>
+                          <small class="text-muted d-block">Google Pay, PhonePe, Paytm, Visa, Mastercard, RuPay &amp; major Indian banks</small>
                         </div>
                       </div>
                     </button>
                   </h2>
-                  <div id="payUPI" class="accordion-collapse collapse <?= $valPayMethod === 'UPI' ? 'show' : '' ?>" data-bs-parent="#paymentAccordion">
+                  <div id="payRAZORPAY" class="accordion-collapse collapse <?= $valPayMethod === 'RAZORPAY' ? 'show' : '' ?>" data-bs-parent="#paymentAccordion">
                     <div class="accordion-body bg-light">
-                      <div class="mb-3">
-                        <label class="form-label fw-bold" style="font-size: 0.85rem;">Enter your UPI ID <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control" id="upiId" name="upi_id" form="checkoutForm" placeholder="username@upi" <?= $valPayMethod === 'UPI' ? 'required' : '' ?>>
-                        <div class="form-text">A payment request will be sent to your UPI app.</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Credit/Debit Card -->
-                <div class="accordion-item border-0 border-bottom">
-                  <h2 class="accordion-header">
-                    <button class="accordion-button bg-transparent shadow-none <?= $valPayMethod === 'CARD' ? '' : 'collapsed' ?>" type="button" data-bs-toggle="collapse" data-bs-target="#payCARD" aria-expanded="<?= $valPayMethod === 'CARD' ? 'true' : 'false' ?>" onclick="selectPayment('CARD')">
-                      <div class="d-flex align-items-center gap-3">
-                        <input class="form-check-input mt-0" type="radio" name="paymentMethodRadio" id="radioCARD" value="CARD" <?= $valPayMethod === 'CARD' ? 'checked' : '' ?>>
-                        <i class="fas fa-credit-card fs-4" style="color: var(--navy, #26547C)"></i>
-                        <div>
-                          <span class="fw-bold d-block">Credit / Debit Card</span>
-                          <small class="text-muted">Visa, Mastercard, RuPay, Maestro</small>
-                        </div>
-                      </div>
-                    </button>
-                  </h2>
-                  <div id="payCARD" class="accordion-collapse collapse <?= $valPayMethod === 'CARD' ? 'show' : '' ?>" data-bs-parent="#paymentAccordion">
-                    <div class="accordion-body bg-light">
-                      <div class="row g-3">
-                        <div class="col-12">
-                          <label class="form-label fw-bold" style="font-size: 0.85rem;">Card Number <span class="text-danger">*</span></label>
-                          <input type="text" class="form-control" id="cardNumber" name="card_number" form="checkoutForm" placeholder="0000 0000 0000 0000" maxlength="19" <?= $valPayMethod === 'CARD' ? 'required' : '' ?>>
-                        </div>
-                        <div class="col-6">
-                          <label class="form-label fw-bold" style="font-size: 0.85rem;">Valid Through <span class="text-danger">*</span></label>
-                          <input type="text" class="form-control" id="cardExpiry" name="card_expiry" form="checkoutForm" placeholder="MM/YY" maxlength="5" <?= $valPayMethod === 'CARD' ? 'required' : '' ?>>
-                        </div>
-                        <div class="col-6">
-                          <label class="form-label fw-bold" style="font-size: 0.85rem;">CVV <span class="text-danger">*</span></label>
-                          <div class="input-group">
-                            <input type="password" class="form-control" id="cardCvv" name="card_cvv" form="checkoutForm" placeholder="123" maxlength="4" <?= $valPayMethod === 'CARD' ? 'required' : '' ?>>
-                            <button class="btn btn-outline-secondary" type="button" id="toggleCvv"><i class="fas fa-eye"></i></button>
+                      <?php if ($razorpayConfigured): ?>
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3 rounded-3 bg-white border">
+                          <div style="font-size: .86rem;">
+                            <div class="fw-semibold" style="color: var(--navy, #26547C);">
+                              <i class="fas fa-lock text-success me-1"></i> Instant &amp; Verified Payment via Razorpay
+                            </div>
+                            <span class="text-muted" style="font-size: .8rem;">
+                              Clicking <strong>Place Order &amp; Pay</strong> will open the secure Razorpay checkout popup.
+                            </span>
+                          </div>
+                          <div class="d-flex flex-wrap gap-1">
+                            <span class="badge bg-light text-dark border">UPI</span>
+                            <span class="badge bg-light text-dark border">Card</span>
+                            <span class="badge bg-light text-dark border">NetBanking</span>
+                            <span class="badge bg-light text-dark border">Wallets</span>
                           </div>
                         </div>
-                        <div class="col-12">
-                          <label class="form-label fw-bold" style="font-size: 0.85rem;">Name on Card <span class="text-danger">*</span></label>
-                          <input type="text" class="form-control" id="cardName" name="card_name" form="checkoutForm" placeholder="Cardholder Name" <?= $valPayMethod === 'CARD' ? 'required' : '' ?>>
+                      <?php else: ?>
+                        <div class="alert alert-warning mb-0 d-flex align-items-start gap-2" style="font-size: .84rem;">
+                          <i class="fas fa-triangle-exclamation mt-1 flex-shrink-0"></i>
+                          <div>
+                            <strong>Razorpay keys not configured:</strong> Add <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> in your <code>.env</code> file to enable live/test Razorpay payments, or select <strong>Cash on Delivery</strong> below.
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Net Banking -->
-                <div class="accordion-item border-0 border-bottom">
-                  <h2 class="accordion-header">
-                    <button class="accordion-button bg-transparent shadow-none <?= $valPayMethod === 'NETBANK' ? '' : 'collapsed' ?>" type="button" data-bs-toggle="collapse" data-bs-target="#payNETBANK" aria-expanded="<?= $valPayMethod === 'NETBANK' ? 'true' : 'false' ?>" onclick="selectPayment('NETBANK')">
-                      <div class="d-flex align-items-center gap-3">
-                        <input class="form-check-input mt-0" type="radio" name="paymentMethodRadio" id="radioNETBANK" value="NETBANK" <?= $valPayMethod === 'NETBANK' ? 'checked' : '' ?>>
-                        <i class="fas fa-building-columns fs-4" style="color: var(--navy, #26547C)"></i>
-                        <div>
-                          <span class="fw-bold d-block">Net Banking</span>
-                          <small class="text-muted">Select from all major banks</small>
-                        </div>
-                      </div>
-                    </button>
-                  </h2>
-                  <div id="payNETBANK" class="accordion-collapse collapse <?= $valPayMethod === 'NETBANK' ? 'show' : '' ?>" data-bs-parent="#paymentAccordion">
-                    <div class="accordion-body bg-light">
-                      <div class="mb-3">
-                        <label class="form-label fw-bold" style="font-size: 0.85rem;">Select Bank <span class="text-danger">*</span></label>
-                        <select class="form-select" id="bankSelect" name="bank_name" form="checkoutForm" <?= $valPayMethod === 'NETBANK' ? 'required' : '' ?>>
-                          <option value="">Choose your bank...</option>
-                          <option value="State Bank of India">State Bank of India</option>
-                          <option value="HDFC Bank">HDFC Bank</option>
-                          <option value="ICICI Bank">ICICI Bank</option>
-                          <option value="Axis Bank">Axis Bank</option>
-                          <option value="Kotak Mahindra Bank">Kotak Mahindra Bank</option>
-                          <option value="Bank of Baroda">Bank of Baroda</option>
-                        </select>
-                      </div>
+                      <?php endif; ?>
                     </div>
                   </div>
                 </div>
@@ -382,7 +341,7 @@ $indianStates = [
                         <i class="fas fa-money-bill-wave fs-4" style="color: var(--navy, #26547C)"></i>
                         <div>
                           <span class="fw-bold d-block">Cash on Delivery</span>
-                          <small class="text-muted">Pay when your order arrives.</small>
+                          <small class="text-muted">Pay in cash or UPI upon doorstep arrival.</small>
                         </div>
                       </div>
                     </button>
@@ -447,17 +406,67 @@ $indianStates = [
               <?php endforeach; ?>
             </div>
 
+            <?php $availCouponsList = $availableCoupons ?? []; ?>
+            <div class="p-3 border-bottom bg-white">
+              <p class="eyebrow mb-2" style="font-size: .72rem;"><i class="fas fa-tag me-1" style="color: var(--teal-700);"></i>Promo / Coupon Code</p>
+
+              <div id="couponAppliedBox" class="p-2 px-3 rounded d-flex align-items-center justify-content-between gap-2"
+                   style="background: #E4F3EC; border: 1px dashed #1F7A55; <?= empty($appliedCoupon) ? 'display:none !important;' : '' ?>">
+                <div>
+                  <strong class="text-success" id="couponCodeText" style="font-size: 0.88rem;"><?= htmlspecialchars($appliedCoupon['code'] ?? '') ?></strong>
+                  <div id="couponTitleText" style="font-size: 0.75rem; color: #1F7A55;">
+                    <?= htmlspecialchars($appliedCoupon['title'] ?? '') ?> applied
+                    <?php if (!empty($appliedCoupon['category_name'])): ?>
+                      (<?= htmlspecialchars($appliedCoupon['category_name']) ?>)
+                    <?php endif; ?>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-sm btn-link text-danger p-0 text-decoration-none fw-bold" id="removeCouponBtn" data-return-to="checkout" style="font-size: 0.78rem;">
+                  <i class="fas fa-xmark me-1"></i>Remove
+                </button>
+              </div>
+
+              <div id="couponEntryBox" style="<?= !empty($appliedCoupon) ? 'display:none;' : '' ?>">
+                <form action="<?= url('cart/apply-coupon') ?>" method="POST" id="couponForm" class="d-flex gap-2 mb-2">
+                  <input type="hidden" name="return_to" value="checkout">
+                  <input type="text" name="coupon_code" id="couponInput" class="form-control form-control-sm text-uppercase fw-bold"
+                         placeholder="Enter coupon code" style="letter-spacing: 0.5px; border-radius: var(--r-sm);">
+                  <button type="submit" class="btn-mm btn-mm-primary btn-mm-sm px-3" style="white-space: nowrap;">
+                    Apply
+                  </button>
+                </form>
+                <?php if (!empty($availCouponsList)): ?>
+                  <div class="d-flex flex-wrap gap-1 align-items-center" id="availableCouponsList" style="font-size: 0.72rem; color: var(--ink-60);">
+                    <span>Offers:</span>
+                    <?php foreach ($availCouponsList as $ac): ?>
+                      <?php
+                        $acEligible = !empty($ac['is_eligible']);
+                        $acTitleAttr = $acEligible
+                          ? ($ac['description'] ?: ('Save ₹' . number_format((float)$ac['estimated_discount'], 2)))
+                          : ($ac['reason'] ?? 'Check eligibility');
+                      ?>
+                      <button type="button"
+                              class="badge border coupon-chip <?= $acEligible ? 'bg-light text-dark' : 'bg-light text-muted opacity-75' ?>"
+                              data-code="<?= htmlspecialchars($ac['code']) ?>"
+                              title="<?= htmlspecialchars($acTitleAttr) ?>"
+                              style="cursor: pointer;">
+                        <?= htmlspecialchars($ac['code']) ?> (<?= htmlspecialchars($ac['title']) ?>)
+                      </button>
+                    <?php endforeach; ?>
+                  </div>
+                <?php endif; ?>
+              </div>
+            </div>
+
             <div class="p-3">
               <div class="d-flex justify-content-between mb-2" style="font-size: 0.9rem;">
                 <span class="text-muted">Subtotal (MRP)</span>
                 <span class="fw-bold" id="chkSubtotal">&#8377;<?= number_format($subtotal, 2) ?></span>
               </div>
-              <?php if ($discountAmount > 0): ?>
-              <div class="d-flex justify-content-between mb-2 text-success" style="font-size: 0.9rem;">
-                <span><i class="fas fa-ticket me-1"></i>Coupon Discount (<?= htmlspecialchars($appliedCoupon['code'] ?? '') ?>)</span>
+              <div class="d-flex justify-content-between mb-2 text-success" id="chkDiscountRow" style="font-size: 0.9rem; <?= $discountAmount > 0 ? '' : 'display:none !important;' ?>">
+                <span><i class="fas fa-ticket me-1"></i>Coupon Discount (<span id="chkDiscountCode"><?= htmlspecialchars($appliedCoupon['code'] ?? '') ?></span>)</span>
                 <span class="fw-bold" id="chkDiscount">-&#8377;<?= number_format($discountAmount, 2) ?></span>
               </div>
-              <?php endif; ?>
               <div class="d-flex justify-content-between mb-3" style="font-size: 0.9rem;">
                 <span class="text-muted">Delivery</span>
                 <span class="fw-bold" id="chkDelivery">
@@ -504,33 +513,25 @@ $indianStates = [
   </div>
 </div>
 
+<?php if ($razorpayConfigured): ?>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<?php endif; ?>
+
 <script>
 window.selectPayment = function (method) {
-  method = String(method || 'UPI').toUpperCase();
+  method = String(method || 'COD').toUpperCase();
   var hidden = document.getElementById('selectedPaymentMethod');
   if (hidden) hidden.value = method;
   var radio = document.getElementById('radio' + method);
   if (radio) radio.checked = true;
-
-  var upiEl   = document.getElementById('upiId');
-  var cardNos = document.getElementById('cardNumber');
-  var cardExp = document.getElementById('cardExpiry');
-  var cardCvv = document.getElementById('cardCvv');
-  var cardNm  = document.getElementById('cardName');
-  var bankEl  = document.getElementById('bankSelect');
-
-  if (upiEl)   upiEl.required   = (method === 'UPI');
-  if (cardNos) cardNos.required = (method === 'CARD');
-  if (cardExp) cardExp.required = (method === 'CARD');
-  if (cardCvv) cardCvv.required = (method === 'CARD');
-  if (cardNm)  cardNm.required  = (method === 'CARD');
-  if (bankEl)  bankEl.required  = (method === 'NETBANK');
+  var errBox = document.getElementById('checkoutPayError');
+  if (errBox) { errBox.classList.add('d-none'); errBox.textContent = ''; }
 };
 
 document.addEventListener('DOMContentLoaded', function () {
   var hiddenMethod = document.getElementById('selectedPaymentMethod');
   if (hiddenMethod) {
-    window.selectPayment(hiddenMethod.value || 'UPI');
+    window.selectPayment(hiddenMethod.value || <?= json_encode($valPayMethod) ?>);
   }
 
   document.querySelectorAll('.saved-addr-btn').forEach(function (btn) {
@@ -615,22 +616,6 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 
-  // CVV visibility toggle
-  var toggleCvv = document.getElementById('toggleCvv');
-  var cvvInput = document.getElementById('cardCvv');
-  if (toggleCvv && cvvInput) {
-    toggleCvv.addEventListener('click', function () {
-      var icon = this.querySelector('i');
-      if (cvvInput.type === 'password') {
-        cvvInput.type = 'text';
-        if (icon) { icon.classList.remove('fa-eye'); icon.classList.add('fa-eye-slash'); }
-      } else {
-        cvvInput.type = 'password';
-        if (icon) { icon.classList.remove('fa-eye-slash'); icon.classList.add('fa-eye'); }
-      }
-    });
-  }
-
   // Radio button click synchronization
   document.querySelectorAll('input[name="paymentMethodRadio"]').forEach(function (radio) {
     radio.addEventListener('change', function () {
@@ -640,11 +625,37 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   });
 
-  // Validation feedback and loading state on place order button
-  var chkForm = document.getElementById('checkoutForm');
+  // Checkout submit: COD submits form; RAZORPAY opens Razorpay Checkout modal & verifies HMAC signature
+  var chkForm  = document.getElementById('checkoutForm');
   var orderBtn = document.getElementById('placeOrderBtn');
+  var payErrEl = document.getElementById('checkoutPayError');
+
+  function showPayError(msg) {
+    if (payErrEl) {
+      payErrEl.textContent = msg;
+      payErrEl.classList.remove('d-none');
+      payErrEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (window.MediMax && window.MediMax.toast) {
+      window.MediMax.toast(msg, 'fa-circle-exclamation');
+    }
+  }
+
+  function resetOrderBtn() {
+    if (!orderBtn) return;
+    orderBtn.disabled = false;
+    var btnText = document.getElementById('placeOrderBtnText');
+    var totalEl = document.getElementById('chkTotal');
+    var totalLabel = totalEl ? totalEl.textContent.trim() : '';
+    if (btnText) {
+      btnText.innerHTML = 'Place Order &amp; Pay ' + totalLabel;
+    }
+  }
+
   if (chkForm && orderBtn) {
     chkForm.addEventListener('submit', function (e) {
+      if (payErrEl) { payErrEl.classList.add('d-none'); payErrEl.textContent = ''; }
+
       if (rxInput && rxInput.required && (!rxInput.files || rxInput.files.length === 0)) {
         e.preventDefault();
         if (rxError) {
@@ -654,13 +665,106 @@ document.addEventListener('DOMContentLoaded', function () {
         rxInput.closest('div').scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
-      if (chkForm.checkValidity()) {
-        orderBtn.disabled = true;
-        var btnText = document.getElementById('placeOrderBtnText');
-        if (btnText) {
-          btnText.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Processing Order...';
-        }
+
+      if (!chkForm.checkValidity()) {
+        return;
       }
+
+      var method = hiddenMethod ? String(hiddenMethod.value || 'COD').toUpperCase() : 'COD';
+      if (method !== 'RAZORPAY') {
+        orderBtn.disabled = true;
+        var btnTextCod = document.getElementById('placeOrderBtnText');
+        if (btnTextCod) {
+          btnTextCod.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Processing Order...';
+        }
+        return;
+      }
+
+      e.preventDefault();
+      orderBtn.disabled = true;
+      var btnText = document.getElementById('placeOrderBtnText');
+      if (btnText) {
+        btnText.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Initializing Razorpay...';
+      }
+
+      fetch(<?= json_encode(url('checkout/razorpay-order')) ?>, {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        body: new FormData(chkForm)
+      })
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        if (!data || !data.success) {
+          resetOrderBtn();
+          showPayError((data && data.message) || 'Could not initiate Razorpay payment. Please try again.');
+          return;
+        }
+
+        if (typeof window.Razorpay !== 'function') {
+          resetOrderBtn();
+          showPayError('Razorpay checkout script failed to load. Please check your internet connection and try again.');
+          return;
+        }
+
+        var rzp = new window.Razorpay({
+          key: data.key,
+          amount: data.amount,
+          currency: data.currency || 'INR',
+          name: data.name || 'MediMax',
+          description: data.description || ('Order #' + (data.order_number || '')),
+          order_id: data.razorpay_order_id,
+          prefill: data.prefill || {},
+          theme: { color: '#26547C' },
+          modal: {
+            ondismiss: function () {
+              resetOrderBtn();
+              showPayError('Payment window was closed before completion. You can retry payment or switch to Cash on Delivery.');
+            }
+          },
+          handler: function (response) {
+            if (btnText) {
+              btnText.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Verifying Payment...';
+            }
+
+            var verifyBody = new FormData();
+            verifyBody.append('razorpay_order_id', response.razorpay_order_id || '');
+            verifyBody.append('razorpay_payment_id', response.razorpay_payment_id || '');
+            verifyBody.append('razorpay_signature', response.razorpay_signature || '');
+            verifyBody.append('ajax', '1');
+
+            fetch(<?= json_encode(url('checkout/verify-razorpay')) ?>, {
+              method: 'POST',
+              headers: { 'X-Requested-With': 'XMLHttpRequest' },
+              body: verifyBody
+            })
+            .then(function (vRes) { return vRes.json(); })
+            .then(function (vData) {
+              if (vData && vData.success && vData.redirect_url) {
+                window.location.href = vData.redirect_url;
+              } else {
+                resetOrderBtn();
+                showPayError((vData && vData.message) || 'Payment verification failed. Please contact support if money was debited.');
+              }
+            })
+            .catch(function () {
+              resetOrderBtn();
+              showPayError('Network error while verifying payment. Please contact support before retrying.');
+            });
+          }
+        });
+
+        rzp.on('payment.failed', function (resp) {
+          resetOrderBtn();
+          var errDesc = (resp && resp.error && resp.error.description) ? resp.error.description : 'Payment failed. Please try again.';
+          showPayError('Razorpay payment failed: ' + errDesc);
+        });
+
+        rzp.open();
+      })
+      .catch(function () {
+        resetOrderBtn();
+        showPayError('Unable to reach payment server right now. Please try again.');
+      });
     });
 
     orderBtn.addEventListener('click', function () {

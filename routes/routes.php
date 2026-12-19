@@ -6,6 +6,8 @@
 // Frontend routes
 $router->register('home', 'HomeController', 'index');
 $router->register('products', 'ProductController', 'index');
+$router->register('products/search', 'ProductController', 'searchSuggest');
+$router->register('products-search', 'ProductController', 'searchSuggest');
 $router->register('product', 'ProductController', 'detail');
 $router->register('product-detail', 'ProductController', 'detail');
 $router->register('cart', 'CartController', 'index');
@@ -56,6 +58,10 @@ $router->register('update-password', 'AuthController', 'changePassword');
 $router->register('checkout', 'CheckoutController', 'index');
 $router->register('checkout/place-order', 'CheckoutController', 'placeOrder');
 $router->register('checkout-place-order', 'CheckoutController', 'placeOrder');
+$router->register('checkout/razorpay-order', 'CheckoutController', 'createRazorpayOrder');
+$router->register('checkout-razorpay-order', 'CheckoutController', 'createRazorpayOrder');
+$router->register('checkout/verify-razorpay', 'CheckoutController', 'verifyRazorpayPayment');
+$router->register('checkout-verify-razorpay', 'CheckoutController', 'verifyRazorpayPayment');
 $router->register('order-success', 'CheckoutController', 'success');
 
 // Admin routes

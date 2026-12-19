@@ -6,7 +6,7 @@
   <title><?= $pageTitle ?? 'Register - MediMax.com' ?></title>
   <meta name="theme-color" content="#26547C">
   <meta name="description" content="Create a MediMax account to order medicine, track deliveries and save a wishlist.">
-  <link rel="icon" href="<?= asset('images/assets/MediMax_Logo.png') ?>">
+  <link rel="icon" type="image/png" href="<?= asset('images/assets/MediMax_Favicon.png') ?>">
   <!-- Bootstrap CSS CDN -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <!-- Font Awesome CDN -->

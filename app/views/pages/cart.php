@@ -179,34 +179,56 @@ $appliedCoupon = $appliedCoupon ?? ($_SESSION['applied_coupon'] ?? null);
         <div class="receipt-col">
 
           <!-- Coupon / Promo Code Card -->
+          <?php $availCouponsList = $availableCoupons ?? []; ?>
           <div class="mm-card p-3 mb-3 shadow-sm" style="border-radius: var(--r-md); background: #fff;">
             <p class="eyebrow mb-2"><i class="fas fa-tag me-1" style="color: var(--teal-700);"></i>Have a Promo Code?</p>
             
-            <?php if (!empty($appliedCoupon)): ?>
-              <div class="p-2 px-3 rounded d-flex align-items-center justify-content-between gap-2" 
-                   style="background: #E4F3EC; border: 1px dashed #1F7A55;">
-                <div>
-                  <strong class="text-success" style="font-size: 0.9rem;"><?= htmlspecialchars($appliedCoupon['code']) ?></strong>
-                  <div style="font-size: 0.75rem; color: #1F7A55;"><?= htmlspecialchars($appliedCoupon['title']) ?> applied</div>
+            <div id="couponAppliedBox" class="p-2 px-3 rounded d-flex align-items-center justify-content-between gap-2" 
+                 style="background: #E4F3EC; border: 1px dashed #1F7A55; <?= empty($appliedCoupon) ? 'display:none !important;' : '' ?>">
+              <div>
+                <strong class="text-success" id="couponCodeText" style="font-size: 0.9rem;"><?= htmlspecialchars($appliedCoupon['code'] ?? '') ?></strong>
+                <div id="couponTitleText" style="font-size: 0.75rem; color: #1F7A55;">
+                  <?= htmlspecialchars($appliedCoupon['title'] ?? '') ?> applied
+                  <?php if (!empty($appliedCoupon['category_name'])): ?>
+                    (<?= htmlspecialchars($appliedCoupon['category_name']) ?>)
+                  <?php endif; ?>
                 </div>
-                <button type="button" class="btn btn-sm btn-link text-danger p-0 text-decoration-none fw-bold" id="removeCouponBtn" style="font-size: 0.8rem;">
-                  <i class="fas fa-xmark me-1"></i>Remove
-                </button>
               </div>
-            <?php else: ?>
+              <button type="button" class="btn btn-sm btn-link text-danger p-0 text-decoration-none fw-bold" id="removeCouponBtn" data-return-to="cart" style="font-size: 0.8rem;">
+                <i class="fas fa-xmark me-1"></i>Remove
+              </button>
+            </div>
+
+            <div id="couponEntryBox" style="<?= !empty($appliedCoupon) ? 'display:none;' : '' ?>">
               <form action="<?= url('cart/apply-coupon') ?>" method="POST" id="couponForm" class="d-flex gap-2 mb-2">
+                <input type="hidden" name="return_to" value="cart">
                 <input type="text" name="coupon_code" id="couponInput" class="form-control form-control-sm text-uppercase fw-bold" 
                        placeholder="e.g. MEDI10" style="letter-spacing: 0.5px; border-radius: var(--r-sm);">
                 <button type="submit" class="btn-mm btn-mm-primary btn-mm-sm px-3" style="white-space: nowrap;">
                   Apply
                 </button>
               </form>
-              <div class="d-flex flex-wrap gap-1 align-items-center" style="font-size: 0.75rem; color: var(--ink-60);">
-                <span>Suggested:</span>
-                <button type="button" class="badge border bg-light text-dark coupon-chip" data-code="MEDI10" style="cursor: pointer;">MEDI10 (10% OFF)</button>
-                <button type="button" class="badge border bg-light text-dark coupon-chip" data-code="SAVE50" style="cursor: pointer;">SAVE50 (&#8377;50 OFF)</button>
-              </div>
-            <?php endif; ?>
+              <?php if (!empty($availCouponsList)): ?>
+                <div class="d-flex flex-wrap gap-1 align-items-center" id="availableCouponsList" style="font-size: 0.75rem; color: var(--ink-60);">
+                  <span>Available:</span>
+                  <?php foreach ($availCouponsList as $ac): ?>
+                    <?php
+                      $acEligible = !empty($ac['is_eligible']);
+                      $acTitleAttr = $acEligible
+                        ? ($ac['description'] ?: ('Save ₹' . number_format((float)$ac['estimated_discount'], 2)))
+                        : ($ac['reason'] ?? 'Check eligibility');
+                    ?>
+                    <button type="button"
+                            class="badge border coupon-chip <?= $acEligible ? 'bg-light text-dark' : 'bg-light text-muted opacity-75' ?>"
+                            data-code="<?= htmlspecialchars($ac['code']) ?>"
+                            title="<?= htmlspecialchars($acTitleAttr) ?>"
+                            style="cursor: pointer;">
+                      <?= htmlspecialchars($ac['code']) ?> (<?= htmlspecialchars($ac['title']) ?>)
+                    </button>
+                  <?php endforeach; ?>
+                </div>
+              <?php endif; ?>
+            </div>
           </div>
 
           <!-- Printable / Order Receipt Box -->

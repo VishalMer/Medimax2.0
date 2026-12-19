@@ -581,7 +581,7 @@
         }
       }
 
-      // Coupon Discount row
+      // Coupon Discount row & Applied/Entry Coupon Card Sync (Cart & Checkout)
       var cartDiscountRow = document.getElementById('cartDiscountRow');
       var cartDiscount = document.getElementById('cartDiscount');
       if (data.discountAmount && data.discountAmount > 0) {
@@ -591,10 +591,58 @@
         if (cartDiscountRow) cartDiscountRow.style.display = 'none';
       }
 
-      // Grand Total
+      var chkSubtotal = document.getElementById('chkSubtotal');
+      if (chkSubtotal && data.subtotal !== undefined) {
+        chkSubtotal.innerHTML = '&#8377;' + formatINR(data.subtotal);
+      }
+
+      var chkDiscountRow = document.getElementById('chkDiscountRow');
+      var chkDiscountCode = document.getElementById('chkDiscountCode');
+      var chkDiscount = document.getElementById('chkDiscount');
+      if (data.discountAmount && data.discountAmount > 0) {
+        if (chkDiscountRow) chkDiscountRow.style.removeProperty('display');
+        if (chkDiscountCode) chkDiscountCode.textContent = (data.appliedCoupon && data.appliedCoupon.code) ? data.appliedCoupon.code : '';
+        if (chkDiscount) chkDiscount.innerHTML = '-&#8377;' + formatINR(data.discountAmount);
+      } else {
+        if (chkDiscountRow) chkDiscountRow.style.setProperty('display', 'none', 'important');
+      }
+
+      var couponAppliedBox = document.getElementById('couponAppliedBox');
+      var couponEntryBox = document.getElementById('couponEntryBox');
+      var couponCodeText = document.getElementById('couponCodeText');
+      var couponTitleText = document.getElementById('couponTitleText');
+      if (data.appliedCoupon && data.appliedCoupon.code) {
+        if (couponCodeText) couponCodeText.textContent = data.appliedCoupon.code;
+        if (couponTitleText) {
+          var t = (data.appliedCoupon.title || '') + ' applied';
+          if (data.appliedCoupon.category_name) {
+            t += ' (' + data.appliedCoupon.category_name + ')';
+          }
+          couponTitleText.textContent = t;
+        }
+        if (couponAppliedBox) couponAppliedBox.style.removeProperty('display');
+        if (couponEntryBox) couponEntryBox.style.display = 'none';
+      } else {
+        if (couponAppliedBox) couponAppliedBox.style.setProperty('display', 'none', 'important');
+        if (couponEntryBox) couponEntryBox.style.display = '';
+      }
+
+      if (data.couponRemovedReason && window.MediMax && window.MediMax.toast) {
+        window.MediMax.toast(data.couponRemovedReason, 'fa-triangle-exclamation');
+      }
+
+      // Grand Total (Cart & Checkout)
       var cartTotal = document.getElementById('cartTotal');
       if (cartTotal && data.grandTotal !== undefined) {
         cartTotal.innerHTML = '&#8377;' + formatINR(data.grandTotal);
+      }
+      var chkTotal = document.getElementById('chkTotal');
+      if (chkTotal && data.grandTotal !== undefined) {
+        chkTotal.innerHTML = '&#8377;' + formatINR(data.grandTotal);
+      }
+      var placeOrderBtnText = document.getElementById('placeOrderBtnText');
+      if (placeOrderBtnText && data.grandTotal !== undefined) {
+        placeOrderBtnText.innerHTML = 'Place Order &amp; Pay &#8377;' + formatINR(data.grandTotal);
       }
     }
 
@@ -782,6 +830,27 @@
     });
 
     /* --- Coupon Form & Quick Chips Handler ---------------------------- */
+    function refreshCouponChips(availableCoupons) {
+      if (!Array.isArray(availableCoupons)) return;
+      var byCode = {};
+      availableCoupons.forEach(function (c) {
+        if (c && c.code) byCode[String(c.code).toUpperCase()] = c;
+      });
+      document.querySelectorAll('.coupon-chip').forEach(function (chip) {
+        var code = String(chip.getAttribute('data-code') || '').toUpperCase();
+        var info = byCode[code];
+        if (!info) return;
+        chip.classList.toggle('text-dark', !!info.is_eligible);
+        chip.classList.toggle('text-muted', !info.is_eligible);
+        chip.classList.toggle('opacity-75', !info.is_eligible);
+        if (info.is_eligible) {
+          chip.setAttribute('title', info.description || ('Save ₹' + formatINR(info.estimated_discount || 0)));
+        } else if (info.reason) {
+          chip.setAttribute('title', info.reason);
+        }
+      });
+    }
+
     document.addEventListener('click', function (e) {
       var chip = e.target.closest('.coupon-chip');
       if (!chip) return;
@@ -803,14 +872,19 @@
 
       var input = document.getElementById('couponInput');
       var code = input ? input.value.trim().toUpperCase() : '';
-      if (!code) return;
+      if (!code) {
+        if (window.MediMax && window.MediMax.toast) {
+          window.MediMax.toast('Please enter a coupon code.', 'fa-circle-exclamation');
+        }
+        return;
+      }
 
       var baseUrl = window.BASE_URL || '/MediMax/';
       var url = baseUrl + '?page=cart/apply-coupon';
 
-      var fd = new FormData();
-      fd.append('coupon_code', code);
-      fd.append('ajax', '1');
+      var fd = new FormData(couponForm);
+      fd.set('coupon_code', code);
+      fd.set('ajax', '1');
 
       fetch(url, {
         method: 'POST',
@@ -821,11 +895,10 @@
       .then(function (data) {
         if (data && data.success) {
           updateCartReceipt(data);
+          refreshCouponChips(data.availableCoupons);
           if (window.MediMax && window.MediMax.toast) {
             window.MediMax.toast(data.message, 'fa-ticket');
           }
-          // Reload page to display applied coupon banner cleanly or refresh UI
-          setTimeout(function () { window.location.reload(); }, 600);
         } else {
           if (window.MediMax && window.MediMax.toast) {
             window.MediMax.toast((data && data.message) || 'Invalid coupon code', 'fa-circle-exclamation');
@@ -844,19 +917,27 @@
 
       var baseUrl = window.BASE_URL || '/MediMax/';
       var url = baseUrl + '?page=cart/remove-coupon';
+      var returnTo = removeCouponBtn.getAttribute('data-return-to') || 'cart';
+
+      var fd = new FormData();
+      fd.append('return_to', returnTo);
+      fd.append('ajax', '1');
 
       fetch(url, {
         method: 'POST',
-        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        body: fd
       })
       .then(function (res) { return res.json(); })
       .then(function (data) {
         if (data && data.success) {
+          var input = document.getElementById('couponInput');
+          if (input) input.value = '';
           updateCartReceipt(data);
+          refreshCouponChips(data.availableCoupons);
           if (window.MediMax && window.MediMax.toast) {
-            window.MediMax.toast('Coupon removed', 'fa-info-circle');
+            window.MediMax.toast(data.message || 'Coupon removed', 'fa-info-circle');
           }
-          setTimeout(function () { window.location.reload(); }, 600);
         }
       })
       .catch(function (err) {
@@ -1184,5 +1265,232 @@
     document.addEventListener('DOMContentLoaded', initCustomFilterSelects);
   } else {
     initCustomFilterSelects();
+  }
+
+  /* --- Storefront Navbar Live Search Autocomplete -------------------- */
+  function initLiveNavbarSearch() {
+    var forms = document.querySelectorAll('form.mm-search[data-live-search]');
+    if (!forms.length) return;
+
+    var baseUrl = window.BASE_URL || '/MediMax/';
+    var fallbackImg = baseUrl + 'public/images/assets/MediMax_Logo.png';
+
+    function escHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function highlightText(text, query) {
+      var safe = escHtml(text);
+      var tokens = String(query || '').trim().split(/[\s,\/]+/).filter(function (t) { return t.length >= 2; });
+      if (!tokens.length) return safe;
+      var escapedTokens = tokens.slice(0, 5).map(function (t) {
+        return escHtml(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      });
+      try {
+        var re = new RegExp('(' + escapedTokens.join('|') + ')', 'ig');
+        return safe.replace(re, '<mark>$1</mark>');
+      } catch (e) {
+        return safe;
+      }
+    }
+
+    function fmtPrice(num) {
+      return Number(num || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    }
+
+    forms.forEach(function (form) {
+      var input = form.querySelector('input[name="q"]');
+      var clearBtn = form.querySelector('.mm-search__clear');
+      var dropdown = form.querySelector('.mm-search__dropdown');
+      if (!input || !dropdown) return;
+
+      var debounceTimer = null;
+      var activeController = null;
+      var highlightIdx = -1;
+
+      function syncClearBtn() {
+        if (!clearBtn) return;
+        clearBtn.classList.toggle('d-none', !input.value.trim());
+      }
+
+      function closeDropdown() {
+        dropdown.classList.add('d-none');
+        highlightIdx = -1;
+      }
+
+      function updateHighlight() {
+        var rows = dropdown.querySelectorAll('.mm-search__item');
+        rows.forEach(function (row, idx) {
+          row.classList.toggle('is-highlighted', idx === highlightIdx);
+          if (idx === highlightIdx) {
+            row.scrollIntoView({ block: 'nearest' });
+          }
+        });
+      }
+
+      function renderDropdown(data, query) {
+        var items = (data && Array.isArray(data.items)) ? data.items : [];
+        var cats = (data && Array.isArray(data.categories)) ? data.categories : [];
+        var total = (data && typeof data.total === 'number') ? data.total : items.length;
+        var isFuzzy = !!(data && data.is_fuzzy);
+
+        highlightIdx = -1;
+        var html = '';
+
+        if (cats.length) {
+          html += '<div class="mm-search__section-head"><span>Shelves</span></div>';
+          html += '<div class="mm-search__cats">';
+          cats.forEach(function (c) {
+            html += '<a class="mm-search__cat-pill" href="' + escHtml(c.url) + '"><i class="fas fa-tag" style="font-size:.66rem"></i>' + escHtml(c.name) + '</a>';
+          });
+          html += '</div>';
+        }
+
+        if (items.length) {
+          html += '<div class="mm-search__section-head"><span>' + (isFuzzy ? 'Closest matches' : 'Products') + '</span><span>' + total + ' found</span></div>';
+          html += '<div class="mm-search__list">';
+          items.forEach(function (item) {
+            var stockBadge = item.stock_quantity > 0
+              ? '<span class="text-success fw-semibold">In stock</span>'
+              : '<span class="text-secondary">Out of stock</span>';
+            var rxBadge = item.requires_prescription
+              ? '<span class="badge bg-danger-subtle text-danger" style="font-size:.6rem;padding:1px 5px;">Rx</span>'
+              : '';
+            html += '<a class="mm-search__item" role="option" href="' + escHtml(item.url) + '">';
+            html += '  <img class="mm-search__thumb" src="' + escHtml(item.image_url) + '" alt="' + escHtml(item.name) + '" onerror="this.onerror=null;this.src=\'' + escHtml(fallbackImg) + '\'">';
+            html += '  <div class="mm-search__meta">';
+            html += '    <div class="mm-search__title">' + highlightText(item.name, query) + '</div>';
+            html += '    <div class="mm-search__sub"><span>' + escHtml(item.category) + '</span><span>&middot;</span><span class="num">' + escHtml(item.sku) + '</span><span>&middot;</span>' + stockBadge + ' ' + rxBadge + '</div>';
+            html += '  </div>';
+            html += '  <div class="mm-search__price num">&#8377;' + fmtPrice(item.price) + '</div>';
+            html += '</a>';
+          });
+          html += '</div>';
+          html += '<a class="mm-search__footer" href="' + escHtml(baseUrl + '?page=products&q=' + encodeURIComponent(query)) + '">';
+          html += '  <span>See all ' + total + ' results for &ldquo;' + escHtml(query) + '&rdquo;</span>';
+          html += '  <i class="fas fa-arrow-right"></i>';
+          html += '</a>';
+        } else {
+          html += '<div class="mm-search__empty">';
+          html += '  <div class="mb-2">No products found matching <strong>&ldquo;' + escHtml(query) + '&rdquo;</strong>.</div>';
+          html += '  <a href="' + escHtml(baseUrl + '?page=products') + '" class="fw-semibold text-decoration-none" style="color:var(--teal-700)">Browse all shelves &rarr;</a>';
+          html += '</div>';
+        }
+
+        dropdown.innerHTML = html;
+        dropdown.classList.remove('d-none');
+      }
+
+      function fetchSuggestions(query) {
+        if (activeController && typeof activeController.abort === 'function') {
+          activeController.abort();
+        }
+        activeController = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+
+        var url = baseUrl + '?page=products/search&limit=6&q=' + encodeURIComponent(query);
+        var opts = { headers: { 'X-Requested-With': 'XMLHttpRequest' } };
+        if (activeController) opts.signal = activeController.signal;
+
+        fetch(url, opts)
+          .then(function (res) { return res.json(); })
+          .then(function (data) {
+            if (input.value.trim() !== query) return;
+            if (data && data.success) {
+              renderDropdown(data, query);
+            }
+          })
+          .catch(function (err) {
+            if (err && err.name === 'AbortError') return;
+          });
+      }
+
+      syncClearBtn();
+
+      input.addEventListener('input', function () {
+        syncClearBtn();
+        var q = input.value.trim();
+        if (debounceTimer) clearTimeout(debounceTimer);
+        if (!q) {
+          closeDropdown();
+          if (window.MediMax && typeof window.MediMax.applyCatalogueSearch === 'function') {
+            window.MediMax.applyCatalogueSearch('');
+          }
+          return;
+        }
+        debounceTimer = setTimeout(function () {
+          fetchSuggestions(q);
+        }, 180);
+      });
+
+      input.addEventListener('focus', function () {
+        var q = input.value.trim();
+        if (q && dropdown.innerHTML.trim() !== '') {
+          dropdown.classList.remove('d-none');
+        } else if (q.length >= 2) {
+          fetchSuggestions(q);
+        }
+      });
+
+      input.addEventListener('keydown', function (e) {
+        if (dropdown.classList.contains('d-none')) return;
+        var rows = dropdown.querySelectorAll('.mm-search__item');
+        if (!rows.length) {
+          if (e.key === 'Escape') closeDropdown();
+          return;
+        }
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          highlightIdx = Math.min(rows.length - 1, highlightIdx + 1);
+          updateHighlight();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          highlightIdx = Math.max(-1, highlightIdx - 1);
+          updateHighlight();
+        } else if (e.key === 'Enter' && highlightIdx >= 0 && rows[highlightIdx]) {
+          e.preventDefault();
+          window.location.href = rows[highlightIdx].getAttribute('href');
+        } else if (e.key === 'Escape') {
+          closeDropdown();
+        }
+      });
+
+      if (clearBtn) {
+        clearBtn.addEventListener('click', function () {
+          input.value = '';
+          syncClearBtn();
+          closeDropdown();
+          if (window.MediMax && typeof window.MediMax.applyCatalogueSearch === 'function') {
+            window.MediMax.applyCatalogueSearch('');
+          }
+          input.focus();
+        });
+      }
+
+      form.addEventListener('submit', function (e) {
+        closeDropdown();
+        var q = input.value.trim();
+        if (window.MediMax && typeof window.MediMax.applyCatalogueSearch === 'function') {
+          e.preventDefault();
+          window.MediMax.applyCatalogueSearch(q);
+        }
+      });
+
+      document.addEventListener('click', function (e) {
+        if (!form.contains(e.target)) {
+          closeDropdown();
+        }
+      });
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initLiveNavbarSearch);
+  } else {
+    initLiveNavbarSearch();
   }
 })();

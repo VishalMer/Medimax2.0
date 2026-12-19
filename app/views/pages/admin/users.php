@@ -152,14 +152,22 @@ $roleTone = static function (string $role): string {
       </thead>
       <tbody>
         <?php if (!empty($rows)): ?>
+          <?php $actorRole = strtolower(trim((string)($adminUser['role'] ?? ($_SESSION['user']['role'] ?? 'admin')))); ?>
           <?php foreach ($rows as $user): ?>
             <?php
               $uId      = (int)($user['id'] ?? 0);
               $uUsername= $user['username'] ?? '';
               $uName    = !empty($user['name']) ? $user['name'] : ($uUsername ?: 'User');
               $uRole    = $user['role'] ?? 'customer';
+              $uRoleLow = strtolower(trim((string)$uRole));
               $uImage   = $user['image'] ?? '';
               $isActive = isset($user['is_active']) ? ((int)$user['is_active'] === 1) : (($user['status'] ?? 'active') === 'active');
+
+              $canToggleUser = ($uRoleLow === 'customer') || ($uRoleLow === 'admin' && $actorRole === 'owner');
+              $canEditUser   = ($uRoleLow === 'customer') || ($actorRole === 'owner');
+              $lockReason    = ($uRoleLow === 'owner')
+                  ? 'Owner account cannot be deactivated.'
+                  : 'Only the Owner can deactivate Administrator accounts.';
             ?>
             <tr id="user-row-<?= $uId ?>" class="<?= $isActive ? '' : 'is-row-inactive' ?>">
               <td><span class="mm-table__id">U<?= str_pad((string) $uId, 3, '0', STR_PAD_LEFT) ?></span></td>
@@ -183,29 +191,46 @@ $roleTone = static function (string $role): string {
               </td>
               <td><span class="pill pill--<?= $roleTone($uRole) ?>"><?= htmlspecialchars(ucfirst($uRole)) ?></span></td>
               <td>
-                <button type="button" 
-                        class="status-toggle-btn <?= $isActive ? 'is-active' : 'is-inactive' ?>"
-                        data-type="user" 
-                        data-id="<?= $uId ?>"
-                        title="<?= $isActive ? 'Active: Click to Deactivate' : 'Inactive: Click to Activate' ?>">
-                  <span class="status-dot"></span>
-                  <span class="status-text"><?= $isActive ? 'Active' : 'Inactive' ?></span>
-                </button>
+                <?php if ($canToggleUser): ?>
+                  <button type="button" 
+                          class="status-toggle-btn <?= $isActive ? 'is-active' : 'is-inactive' ?>"
+                          data-type="user" 
+                          data-id="<?= $uId ?>"
+                          title="<?= $isActive ? 'Active: Click to Deactivate' : 'Inactive: Click to Activate' ?>">
+                    <span class="status-dot"></span>
+                    <span class="status-text"><?= $isActive ? 'Active' : 'Inactive' ?></span>
+                  </button>
+                <?php else: ?>
+                  <span class="pill pill--<?= $isActive ? 'ok' : 'danger' ?>" title="<?= htmlspecialchars($lockReason) ?>">
+                    <i class="fa-solid fa-lock" style="font-size:.66rem;" aria-hidden="true"></i>
+                    <span><?= $isActive ? 'Active' : 'Inactive' ?></span>
+                  </span>
+                <?php endif; ?>
               </td>
               <td class="is-actions text-end">
                 <div class="mm-table-actions">
-                  <a class="btn-mm btn-mm-light btn-mm-sm" href="<?= url('admin-edit-user') ?>&amp;id=<?= $uId ?>">
-                    <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i><span>Edit</span>
-                  </a>
-                  <button type="button" 
-                          class="btn-mm <?= $isActive ? 'btn-mm-danger' : 'btn-mm-teal' ?> btn-mm-sm action-soft-toggle"
-                          data-type="user"
-                          data-id="<?= $uId ?>" 
-                          data-action="<?= $isActive ? 'deactivate' : 'activate' ?>"
-                          data-name="<?= htmlspecialchars($uName) ?>">
-                    <i class="fa-solid <?= $isActive ? 'fa-user-slash' : 'fa-user-check' ?>" aria-hidden="true"></i>
-                    <span><?= $isActive ? 'Deactivate' : 'Activate' ?></span>
-                  </button>
+                  <?php if ($canEditUser): ?>
+                    <a class="btn-mm btn-mm-light btn-mm-sm" href="<?= url('admin-edit-user') ?>&amp;id=<?= $uId ?>">
+                      <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i><span>Edit</span>
+                    </a>
+                  <?php endif; ?>
+
+                  <?php if ($canToggleUser): ?>
+                    <button type="button" 
+                            class="btn-mm <?= $isActive ? 'btn-mm-danger' : 'btn-mm-teal' ?> btn-mm-sm action-soft-toggle"
+                            data-type="user"
+                            data-id="<?= $uId ?>" 
+                            data-action="<?= $isActive ? 'deactivate' : 'activate' ?>"
+                            data-name="<?= htmlspecialchars($uName) ?>">
+                      <i class="fa-solid <?= $isActive ? 'fa-user-slash' : 'fa-user-check' ?>" aria-hidden="true"></i>
+                      <span><?= $isActive ? 'Deactivate' : 'Activate' ?></span>
+                    </button>
+                  <?php else: ?>
+                    <span class="pill <?= $uRoleLow === 'owner' ? 'pill--warn' : 'pill--info' ?>" title="<?= htmlspecialchars($lockReason) ?>">
+                      <i class="fa-solid <?= $uRoleLow === 'owner' ? 'fa-shield-halved' : 'fa-lock' ?>" aria-hidden="true"></i>
+                      <span><?= $uRoleLow === 'owner' ? 'Protected' : 'Owner only' ?></span>
+                    </span>
+                  <?php endif; ?>
                 </div>
               </td>
             </tr>

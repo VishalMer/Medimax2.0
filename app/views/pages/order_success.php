@@ -34,7 +34,9 @@ Controller::partial('layouts/header', ['pageTitle' => $pageTitle ?? 'Order Succe
               </div>
               <div class="col-6 mb-2">
                 <span class="text-muted d-block" style="font-size: 0.8rem;">Payment Method</span>
-                <span class="fw-bold" style="color: var(--ink, #10293C);"><?= htmlspecialchars(strtoupper($method)) ?></span>
+                <span class="fw-bold" style="color: var(--ink, #10293C);">
+                  <?= strtoupper((string)$method) === 'RAZORPAY' ? 'Razorpay Online' : htmlspecialchars(strtoupper((string)$method)) ?>
+                </span>
               </div>
               <?php if (!empty($transactionRef)): ?>
                 <div class="col-12 mt-1 mb-1">

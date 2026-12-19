@@ -119,10 +119,9 @@ $hasActiveFilter = ($filters['q'] !== '' || $filter !== 'all');
     <table class="mm-table" id="discountsTable">
       <thead>
         <tr>
-          <th scope="col">Code</th>
-          <th scope="col">Type</th>
+          <th scope="col">Code &amp; Offer</th>
           <th scope="col">Discount</th>
-          <th scope="col">Min. Order</th>
+          <th scope="col">Min. Order &amp; Scope</th>
           <th scope="col">Redemptions</th>
           <th scope="col">Valid Until</th>
           <th scope="col">Status</th>
@@ -131,6 +130,7 @@ $hasActiveFilter = ($filters['q'] !== '' || $filter !== 'all');
       </thead>
       <tbody>
         <?php if (!empty($rows)): ?>
+          <?php $todayStr = date('Y-m-d'); ?>
           <?php foreach ($rows as $c): ?>
             <?php
               $cId = (int)($c['id'] ?? 0);
@@ -138,24 +138,50 @@ $hasActiveFilter = ($filters['q'] !== '' || $filter !== 'all');
               $code = $c['code'] ?? '';
               $usedCount = (int)($c['usedCount'] ?? 0);
               $usageLimit = !empty($c['usageLimit']) ? (int)$c['usageLimit'] : null;
+              $limitReached = ($usageLimit !== null && $usedCount >= $usageLimit);
+              $isExpired = (!empty($c['expiryDate']) && $c['expiryDate'] < $todayStr);
+              $catName = $c['applicableCategoryName'] ?? 'All Products';
+              $totalSaved = (float)($c['totalDiscountGiven'] ?? 0);
             ?>
             <tr id="discount-row-<?= $cId ?>" class="<?= $isActive ? '' : 'is-row-inactive' ?>">
               <td>
                 <strong><?= htmlspecialchars($code) ?></strong>
+                <div style="font-size: .76rem; color: var(--ink-60);">
+                  <?= htmlspecialchars((string)($c['title'] ?? '')) ?>
+                </div>
               </td>
-              <td><?= ucfirst(htmlspecialchars($c['discountType'] ?? '')) ?></td>
               <td>
                 <?php if (($c['discountType'] ?? '') === 'percentage'): ?>
-                  <?= htmlspecialchars($c['discountValue'] ?? 0) ?>% (Max &#8377;<?= $c['maximumDiscount'] ?: 'No limit' ?>)
+                  <span class="fw-semibold num"><?= htmlspecialchars((string)($c['discountValue'] ?? 0)) ?>%</span>
+                  <div style="font-size: .74rem; color: var(--ink-40);">
+                    <?= !empty($c['maximumDiscount']) ? ('Max &#8377;' . number_format((float)$c['maximumDiscount'], 2)) : 'No max cap' ?>
+                  </div>
                 <?php else: ?>
-                  &#8377;<?= htmlspecialchars($c['discountValue'] ?? 0) ?>
+                  <span class="fw-semibold num">&#8377;<?= number_format((float)($c['discountValue'] ?? 0), 2) ?></span>
+                  <div style="font-size: .74rem; color: var(--ink-40);">Flat</div>
                 <?php endif; ?>
               </td>
-              <td><span class="num">&#8377;<?= number_format((float) ($c['minimumOrderValue'] ?? 0), 2) ?></span></td>
               <td>
-                <span class="num"><?= $usedCount ?></span><?= $usageLimit ? ' / ' . $usageLimit : '' ?>
+                <span class="num">&#8377;<?= number_format((float) ($c['minimumOrderValue'] ?? 0), 2) ?></span>
+                <div style="font-size: .74rem; color: var(--ink-60);">
+                  <?= htmlspecialchars($catName) ?>
+                </div>
               </td>
-              <td><span class="num"><?= !empty($c['expiryDate']) ? date('d M Y', strtotime($c['expiryDate'])) : 'N/A' ?></span></td>
+              <td>
+                <span class="num fw-semibold"><?= $usedCount ?></span><?= $usageLimit ? ' / <span class="num">' . $usageLimit . '</span>' : ' <span style="color:var(--ink-40);font-size:.74rem;">/ &infin;</span>' ?>
+                <?php if ($limitReached): ?>
+                  <span class="pill pill--warn ms-1" style="font-size:.66rem;padding:1px 6px;">Limit reached</span>
+                <?php endif; ?>
+                <?php if ($totalSaved > 0): ?>
+                  <div class="num" style="font-size:.73rem;color:var(--ink-40);">&#8377;<?= number_format($totalSaved, 2) ?> saved</div>
+                <?php endif; ?>
+              </td>
+              <td>
+                <span class="num"><?= !empty($c['expiryDate']) ? date('d M Y', strtotime($c['expiryDate'])) : 'N/A' ?></span>
+                <?php if ($isExpired): ?>
+                  <div style="font-size:.7rem;color:var(--danger,#b42318);font-weight:600;">Expired</div>
+                <?php endif; ?>
+              </td>
               <td>
                 <button type="button" 
                         class="status-toggle-btn <?= $isActive ? 'is-active' : 'is-inactive' ?>"
@@ -186,7 +212,7 @@ $hasActiveFilter = ($filters['q'] !== '' || $filter !== 'all');
           <?php endforeach; ?>
         <?php else: ?>
           <tr>
-            <td colspan="8" class="mm-table__empty">
+            <td colspan="7" class="mm-table__empty">
               <i class="fas fa-ticket" aria-hidden="true"></i>
               <?php if ($hasActiveFilter): ?>
                 No discounts match your current filter. <a href="<?= url('admin-discounts') ?>">Clear all filters</a>.

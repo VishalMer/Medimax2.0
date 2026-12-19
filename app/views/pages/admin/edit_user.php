@@ -31,13 +31,25 @@
              value="<?= htmlspecialchars($user['email'] ?? '') ?>" required autocomplete="email">
     </div>
 
+    <?php
+      $actorRole  = strtolower(trim((string)($adminUser['role'] ?? 'admin')));
+      $targetRole = strtolower(trim((string)($user['role'] ?? 'customer')));
+    ?>
     <div class="mm-field">
       <label for="role">Role</label>
-      <select class="mm-input" id="role" name="role" required>
-        <option value="customer" <?= ($user['role'] ?? '') === 'customer' ? 'selected' : '' ?>>Customer</option>
-        <option value="admin" <?= ($user['role'] ?? '') === 'admin' ? 'selected' : '' ?>>Administrator</option>
-        <option value="owner" <?= ($user['role'] ?? '') === 'owner' ? 'selected' : '' ?>>Owner</option>
-      </select>
+      <?php if ($targetRole === 'owner'): ?>
+        <input type="hidden" name="role" value="owner">
+        <input class="mm-input" type="text" id="role" value="Owner" disabled>
+        <p class="mb-0 mt-2" style="font-size:.76rem;color:var(--ink-40)">Owner role is protected and cannot be downgraded.</p>
+      <?php else: ?>
+        <select class="mm-input" id="role" name="role" required>
+          <option value="customer" <?= $targetRole === 'customer' ? 'selected' : '' ?>>Customer</option>
+          <?php if ($actorRole === 'owner'): ?>
+            <option value="admin" <?= $targetRole === 'admin' ? 'selected' : '' ?>>Administrator</option>
+            <option value="owner" <?= $targetRole === 'owner' ? 'selected' : '' ?>>Owner</option>
+          <?php endif; ?>
+        </select>
+      <?php endif; ?>
     </div>
 
     <div class="form-actions">

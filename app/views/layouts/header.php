@@ -30,7 +30,7 @@ if (!empty($currentReqUri) && strpos($currentReqUri, 'page=change-password') ===
     <meta name="theme-color" content="#F2F8F9">
     <meta name="description" content="MediMax — a licensed online chemist for medicines, supplements, skincare and first aid, delivered across India.">
     <title><?= htmlspecialchars($pageTitle) ?></title>
-    <link rel="icon" href="<?= asset('images/assets/MediMax_Logo.png') ?>">
+    <link rel="icon" type="image/png" href="<?= asset('images/assets/MediMax_Favicon.png') ?>">
     <!-- Bootstrap 5.3.3 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Font Awesome 6.6.0 -->
@@ -76,12 +76,14 @@ if (!empty($currentReqUri) && strpos($currentReqUri, 'page=change-password') ===
       <div class="offcanvas-body d-lg-flex align-items-lg-center gap-lg-3">
 
         <!-- Mobile Drawer Search Form (Visible inside drawer on mobile) -->
-        <form class="mm-search d-lg-none mb-3" method="get" action="<?= url() ?>" role="search">
+        <form class="mm-search d-lg-none mb-3" method="get" action="<?= BASE_URL ?>" role="search" data-live-search>
           <input type="hidden" name="page" value="products">
           <i class="fas fa-magnifying-glass mm-search__icon" aria-hidden="true"></i>
           <label class="visually-hidden" for="navSearchMobile">Search products</label>
-          <input id="navSearchMobile" type="search" name="q" data-validation="max" data-max="120" placeholder="Search medicines &amp; wellness" value="<?= htmlspecialchars($_GET['q'] ?? '') ?>">
-          <button type="submit" aria-label="Search"><i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+          <input id="navSearchMobile" type="search" name="q" maxlength="120" autocomplete="off" placeholder="Search medicines &amp; wellness" value="<?= htmlspecialchars($_GET['q'] ?? '') ?>">
+          <button type="button" class="mm-search__clear<?= !empty($_GET['q']) ? '' : ' d-none' ?>" aria-label="Clear search" title="Clear search"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+          <button type="submit" class="mm-search__submit" aria-label="Search"><i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+          <div class="mm-search__dropdown d-none" role="listbox" aria-label="Search suggestions"></div>
         </form>
 
         <!-- Main Navigation Links -->
@@ -94,12 +96,14 @@ if (!empty($currentReqUri) && strpos($currentReqUri, 'page=change-password') ===
         </ul>
 
         <!-- Desktop Search Form (Hidden on mobile) -->
-        <form class="mm-search my-3 my-lg-0 d-none d-lg-block" method="get" action="<?= url() ?>" role="search">
+        <form class="mm-search my-3 my-lg-0 d-none d-lg-block" method="get" action="<?= BASE_URL ?>" role="search" data-live-search>
           <input type="hidden" name="page" value="products">
           <i class="fas fa-magnifying-glass mm-search__icon" aria-hidden="true"></i>
           <label class="visually-hidden" for="navSearch">Search products</label>
-          <input id="navSearch" type="search" name="q" data-validation="max" data-max="120" placeholder="Search medicines &amp; wellness" value="<?= htmlspecialchars($_GET['q'] ?? '') ?>">
-          <button type="submit" aria-label="Search"><i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+          <input id="navSearch" type="search" name="q" maxlength="120" autocomplete="off" placeholder="Search medicines &amp; wellness" value="<?= htmlspecialchars($_GET['q'] ?? '') ?>">
+          <button type="button" class="mm-search__clear<?= !empty($_GET['q']) ? '' : ' d-none' ?>" aria-label="Clear search" title="Clear search"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+          <button type="submit" class="mm-search__submit" aria-label="Search"><i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+          <div class="mm-search__dropdown d-none" role="listbox" aria-label="Search suggestions"></div>
         </form>
 
         <!-- Desktop User Actions (Hidden on mobile) -->
@@ -142,7 +146,9 @@ if (!empty($currentReqUri) && strpos($currentReqUri, 'page=change-password') ===
               <?php if (in_array($navUser['role'] ?? '', ['admin', 'owner'])): ?>
                 <a class="nav-link py-2" href="<?= url('admin') ?>"><i class="fas fa-user-tie me-2 text-muted" aria-hidden="true"></i>Admin panel</a>
               <?php endif; ?>
-              <a class="nav-link is-exit py-2" href="<?= url('delete-account') ?>" data-confirm="Are you sure you want to delete and deactivate your account? You will be signed out immediately."><i class="fas fa-user-xmark me-2 text-danger" aria-hidden="true"></i>Delete account</a>
+              <?php if (strtolower(trim((string)($navUser['role'] ?? 'customer'))) === 'customer'): ?>
+                <a class="nav-link is-exit py-2" href="<?= url('delete-account') ?>" data-confirm="Are you sure you want to delete and deactivate your account? You will be signed out immediately."><i class="fas fa-user-xmark me-2 text-danger" aria-hidden="true"></i>Delete account</a>
+              <?php endif; ?>
               <a class="nav-link is-exit py-2" href="<?= url('logout') ?>"><i class="fas fa-right-from-bracket me-2 text-danger" aria-hidden="true"></i>Log out</a>
             </div>
           <?php else: ?>
@@ -181,7 +187,9 @@ if (!empty($currentReqUri) && strpos($currentReqUri, 'page=change-password') ===
     <?php endif; ?>
     <a href="<?= url('contact') ?>"><i class="fas fa-headset" aria-hidden="true"></i> Support</a>
     <hr class="label-rule my-1">
-    <a class="is-exit" href="<?= url('delete-account') ?>" data-confirm="Are you sure you want to delete and deactivate your account? You will be signed out immediately."><i class="fas fa-user-xmark" aria-hidden="true"></i> Delete account</a>
+    <?php if (strtolower(trim((string)($navUser['role'] ?? 'customer'))) === 'customer'): ?>
+      <a class="is-exit" href="<?= url('delete-account') ?>" data-confirm="Are you sure you want to delete and deactivate your account? You will be signed out immediately."><i class="fas fa-user-xmark" aria-hidden="true"></i> Delete account</a>
+    <?php endif; ?>
     <a class="is-exit" href="<?= url('logout') ?>"><i class="fas fa-right-from-bracket" aria-hidden="true"></i> Log out</a>
   <?php else: ?>
     <div class="account-menu__head">
